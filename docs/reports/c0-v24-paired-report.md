@@ -1,0 +1,2242 @@
+# 《僵尸干饭屋》v2.4 C0 终局配对实验报告
+
+- 日期：2026-12-27
+- 范围：仅 C0，未实施 C1，未改 `src/` / `public/` / 数值 / 商店掉率
+- 入口：`scripts/c0-economy-experiment.ts`
+- 机器结果：`docs/reports/c0-v24-paired-results.json`
+
+## 1. 只读核对
+
+- `src/core/combat.ts` 中 `steel_awning` 啃咬为 `dmg *= 0.75`，**无取整**。
+- 归因采用同款倍率，并以 `damage >= (hasSteelAwning ? 8.5 : 11)` 二分 Boss / 小怪。
+- `tipWaveGold` / `spawnQueue` / `waveClearing` / `catGoldGranted` 在当前 `Engine` 上为公开字段；脚本仍通过局部只读窄类型断言读取，未写入。
+
+## 2. R0 20 局 vs 历史 20 局
+
+逐局完全一致：20/20。未完成复现前不得声称当前版本 20 局也是 0 胜；下表为本次实测。
+
+| 策略 | 种子 | 历史波/败波/结局/金/耐久/喂饱 | R0 波/败波/结局/金/耐久/喂饱 | 一致 |
+| --- | ---: | --- | --- | :---: |
+| S1 | 20261226 | W30 / 30 / defeat / 3978 / -2 / 715 | W30 / 30 / defeat / 3978 / -2 / 715 | 是 |
+| S1 | 1 | W30 / 30 / defeat / 3753 / -4 / 716 | W30 / 30 / defeat / 3753 / -4 / 716 | 是 |
+| S1 | 42 | W5 / 5 / defeat / 79 / -2 / 34 | W5 / 5 / defeat / 79 / -2 / 34 | 是 |
+| S1 | 99 | W5 / 5 / defeat / 81 / -3 / 34 | W5 / 5 / defeat / 81 / -3 / 34 | 是 |
+| S1 | 2026 | W30 / 30 / defeat / 4394 / 0 / 717 | W30 / 30 / defeat / 4394 / 0 / 717 | 是 |
+| S2 | 20261226 | W30 / 30 / defeat / 3632 / -4 / 715 | W30 / 30 / defeat / 3632 / -4 / 715 | 是 |
+| S2 | 1 | W30 / 30 / defeat / 4330 / -6 / 716 | W30 / 30 / defeat / 4330 / -6 / 716 | 是 |
+| S2 | 42 | W30 / 30 / defeat / 3670 / -8 / 715 | W30 / 30 / defeat / 3670 / -8 / 715 | 是 |
+| S2 | 99 | W30 / 30 / defeat / 3725 / -1 / 716 | W30 / 30 / defeat / 3725 / -1 / 716 | 是 |
+| S2 | 2026 | W30 / 30 / defeat / 3817 / -6.25 / 713 | W30 / 30 / defeat / 3817 / -6.25 / 713 | 是 |
+| S3 | 20261226 | W10 / 10 / defeat / 296 / -1 / 127 | W10 / 10 / defeat / 296 / -1 / 127 | 是 |
+| S3 | 1 | W6 / 6 / defeat / 131 / -1 / 40 | W6 / 6 / defeat / 131 / -1 / 40 | 是 |
+| S3 | 42 | W6 / 6 / defeat / 155 / -2 / 56 | W6 / 6 / defeat / 155 / -2 / 56 | 是 |
+| S3 | 99 | W30 / 30 / defeat / 2853 / -1 / 713 | W30 / 30 / defeat / 2853 / -1 / 713 | 是 |
+| S3 | 2026 | W6 / 6 / defeat / 123 / -1 / 40 | W6 / 6 / defeat / 123 / -1 / 40 | 是 |
+| S4 | 20261226 | W20 / 20 / defeat / 1627 / -12 / 354 | W20 / 20 / defeat / 1627 / -12 / 354 | 是 |
+| S4 | 1 | W30 / 30 / defeat / 3742 / -1 / 716 | W30 / 30 / defeat / 3742 / -1 / 716 | 是 |
+| S4 | 42 | W30 / 30 / defeat / 3686 / -7 / 715 | W30 / 30 / defeat / 3686 / -7 / 715 | 是 |
+| S4 | 99 | W20 / 20 / defeat / 2165 / -4 / 353 | W20 / 20 / defeat / 2165 / -4 / 353 | 是 |
+| S4 | 2026 | W2 / 2 / defeat / 1 / 0 / 6 | W2 / 2 / defeat / 1 / 0 / 6 | 是 |
+
+R0 与历史 20 局在到达波次、败波、结局、余金、余耐久、喂饱数上全部一致。据此，**本次当前仓库 R0 复现结果为 20 局 0 胜**；该结论仅适用于复刻旧缺陷脚本，不代表正常会玩玩家。
+
+历史 6 项人造缺陷在 R0 中全部保留：禁升星、只占第 3 行、错漏放置、零技能/VIP、零锁卡售卖、秘方固定第 0 张。
+
+## 3. R0–R4 配对统计
+
+每策略仅 5 个固定种子，下表是脚本启发式结果，**不是**真人胜率，也**不得**写成硬性 CI 通关门槛。后续商店卡会因刷新/购买/升星改变 `prng` 节奏，故逐波记录了 `prngDivergedFromR0` 与 `refreshCount`，不宣称与 R0 商店完全相同。
+
+| 组 | 胜 | 败 | 超时 | 错误 | Boss啃咬 | 小怪啃咬 | 未知啃咬 | 截断帧 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| R0 | 0 | 20 | 0 | 0 | 1030 | 1276.25 | 0 | 0 |
+| R1 | 0 | 20 | 0 | 0 | 465 | 1880 | 0 | 0 |
+| R2 | 9 | 11 | 0 | 0 | 224 | 1027.75 | 0 | 0 |
+| R3 | 0 | 20 | 0 | 0 | 1089 | 1083 | 0 | 0 |
+| R4 | 13 | 7 | 0 | 0 | 30 | 887.75 | 0 | 0 |
+
+### R0
+
+| 策略 | 胜 | W5 | W10 | W20 | W30 | 败波 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| S1 | 0/5 | 5/5 | 3/5 | 3/5 | 3/5 | 30,30,5,5,30 |
+| S2 | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 | 30,30,30,30,30 |
+| S3 | 0/5 | 5/5 | 2/5 | 1/5 | 1/5 | 10,6,6,30,6 |
+| S4 | 0/5 | 4/5 | 4/5 | 4/5 | 2/5 | 20,30,30,20,2 |
+
+### R1
+
+| 策略 | 胜 | W5 | W10 | W20 | W30 | 败波 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| S1 | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 | 30,30,30,30,30 |
+| S2 | 0/5 | 5/5 | 5/5 | 5/5 | 4/5 | 30,30,30,29,30 |
+| S3 | 0/5 | 5/5 | 1/5 | 1/5 | 1/5 | 6,6,7,30,6 |
+| S4 | 0/5 | 4/5 | 4/5 | 4/5 | 4/5 | 30,30,30,30,2 |
+
+### R2
+
+| 策略 | 胜 | W5 | W10 | W20 | W30 | 败波 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| S1 | 3/5 | 5/5 | 4/5 | 4/5 | 4/5 | 30,-,-,7,- |
+| S2 | 3/5 | 5/5 | 4/5 | 4/5 | 4/5 | -,-,-,30,7 |
+| S3 | 2/5 | 3/5 | 3/5 | 2/5 | 2/5 | -,11,-,2,2 |
+| S4 | 1/5 | 3/5 | 1/5 | 1/5 | 1/5 | 7,-,8,3,2 |
+
+### R3
+
+| 策略 | 胜 | W5 | W10 | W20 | W30 | 败波 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| S1 | 0/5 | 5/5 | 3/5 | 3/5 | 2/5 | 20,30,5,5,30 |
+| S2 | 0/5 | 5/5 | 5/5 | 5/5 | 5/5 | 30,30,30,30,30 |
+| S3 | 0/5 | 5/5 | 3/5 | 3/5 | 1/5 | 20,6,30,25,6 |
+| S4 | 0/5 | 4/5 | 4/5 | 4/5 | 4/5 | 30,30,30,30,2 |
+
+### R4
+
+| 策略 | 胜 | W5 | W10 | W20 | W30 | 败波 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| S1 | 4/5 | 5/5 | 4/5 | 4/5 | 4/5 | -,-,-,6,- |
+| S2 | 4/5 | 5/5 | 5/5 | 5/5 | 5/5 | -,-,-,-,30 |
+| S3 | 3/5 | 3/5 | 3/5 | 3/5 | 3/5 | -,-,-,2,2 |
+| S4 | 2/5 | 3/5 | 2/5 | 2/5 | 2/5 | -,5,-,3,2 |
+
+## 4. 前三批失败波与 W30 可重放摘要
+
+口径：每组取失败/超时局里按 failWave 升序的前 3 个不同败波值，这 3 批上的全部对局保留摘要；另外所有到达或败于 W30 的战局（含胜利）也保留摘要。
+
+### R0
+
+- 前 3 批败波：W2、W5、W6
+- 保留摘要局数：17/20
+
+- S1 seed=20261226 outcome=defeat failWave=30 gold=3978 hp=-2
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | refresh-paid | buy stove_baozi#2 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W3 buy stove_xiaolong#0 | buy proc_flame#3 | buy belt_turbo#2 | refresh-free :: wok=0 rain=0 refresh=1
+  - W4 buy belt_turbo#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=3
+  - W6 buy stove_bone#3 | buy proc_mallet#1 | refresh-free | buy stove_hotpot#2 | buy srv_runner#1 :: wok=0 rain=0 refresh=1
+  - W7 buy srv_frisbee#2 | refresh-free | buy splitter#2 | buy proc_mallet#3 :: wok=0 rain=0 refresh=1
+  - W8 buy splitter#0 | buy srv_runner#2 | refresh-free | buy proc_ice#1 | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#2 :: wok=0 rain=0 refresh=3
+  - W10 refresh-free | buy stove_bone#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W11 refresh-free | buy proc_fryer#1 | buy proc_stinky#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S1 seed=1 outcome=defeat failWave=30 gold=3753 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy stove_xiaolong#0 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#1 | refresh-free | buy belt_turbo#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | refresh-paid | buy proc_ice#0 | refresh-paid | buy stove_bone#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=3
+  - W7 buy proc_fryer#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W8 refresh-free | buy srv_frisbee#0 | buy proc_fryer#1 | refresh-paid | buy stove_bone#0 :: wok=0 rain=0 refresh=2
+  - W9 buy srv_runner#1 | refresh-free | buy splitter#3 | refresh-paid | buy srv_catapult#2 | buy srv_runner#3 :: wok=0 rain=0 refresh=2
+  - W10 buy srv_sniper#0 | refresh-free | refresh-paid | refresh-paid | buy proc_stinky#0 :: wok=0 rain=0 refresh=3
+  - W11 buy splitter#3 | refresh-free | buy proc_cat#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S1 seed=42 outcome=defeat failWave=5 gold=79 hp=-2
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | buy stove_xiaolong#2 | buy proc_flame#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid | buy belt_turbo#2 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S1 seed=99 outcome=defeat failWave=5 gold=81 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | buy proc_flame#1 | buy belt_turbo#3 :: wok=0 rain=0 refresh=2
+- S1 seed=2026 outcome=defeat failWave=30 gold=4394 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#1 | refresh-free | refresh-paid | buy stove_xiaolong#1 | buy belt_turbo#3 :: wok=0 rain=0 refresh=2
+  - W4 buy stove_xiaolong#0 | refresh-free | refresh-paid | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_runner#1 | buy proc_ice#2 | buy srv_frisbee#3 | refresh-free | buy srv_sniper#1 | buy proc_mallet#2 | buy srv_catapult#3 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_stinky#3 | refresh-free | buy proc_ice#1 | buy proc_stinky#2 :: wok=0 rain=0 refresh=1
+  - W8 refresh-free | buy belt_turbo#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 refresh-free | buy srv_catapult#0 | refresh-paid | buy stove_hotpot#1 :: wok=0 rain=0 refresh=2
+  - W10 buy proc_fryer#0 | buy proc_fryer#2 | buy proc_mallet#1 | refresh-free | buy stove_bone#3 :: wok=0 rain=0 refresh=1
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=20261226 outcome=defeat failWave=30 gold=3632 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | refresh-paid | buy stove_baozi#2 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | buy stove_hotpot#1 | refresh-paid | buy belt_turbo#2 :: wok=0 rain=0 refresh=2
+  - W6 buy stove_xiaolong#0 | refresh-free | refresh-paid | buy proc_mallet#1 :: wok=0 rain=0 refresh=2
+  - W7 buy srv_frisbee#1 | refresh-free | buy splitter#1 | buy proc_mallet#2 :: wok=0 rain=0 refresh=1
+  - W8 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_xiaolong#3 | buy belt_turbo#1 :: wok=0 rain=0 refresh=4
+  - W9 buy proc_ice#0 | buy srv_frisbee#3 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W10 buy srv_catapult#0 | refresh-free | buy srv_ramen#2 | buy proc_stinky#1 | buy proc_stinky#3 :: wok=0 rain=0 refresh=1
+  - W11 buy srv_sniper#2 | buy proc_fryer#3 | refresh-free | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W12 buy stove_hotpot#0 | refresh-free | buy stove_bone#0 | refresh-paid | buy stove_baozi#1 :: wok=0 rain=0 refresh=2
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=1 outcome=defeat failWave=30 gold=4330 hp=-6
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy proc_flame#1 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_hotpot#2 | buy belt_turbo#0 :: wok=0 rain=0 refresh=4
+  - W6 buy proc_ice#1 | refresh-free | buy srv_frisbee#2 | buy srv_runner#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_xiaolong#0 | buy srv_frisbee#1 | buy proc_mallet#3 | refresh-free | buy srv_runner#3 :: wok=0 rain=0 refresh=1
+  - W8 buy belt_turbo#0 | refresh-free | buy stove_xiaolong#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W9 buy proc_stinky#1 | buy srv_catapult#0 | refresh-free | refresh-paid | buy splitter#3 :: wok=0 rain=0 refresh=2
+  - W10 buy proc_stinky#1 | buy srv_catapult#3 | refresh-free | buy proc_fryer#3 :: wok=0 rain=0 refresh=1
+  - W11 buy stove_hotpot#1 | buy splitter#0 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | buy stove_bone#1 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=42 outcome=defeat failWave=30 gold=3670 hp=-8
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_sniper#1 | buy proc_ice#0 | buy proc_ice#2 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_baozi#3 | buy proc_mallet#2 | refresh-free | buy stove_hotpot#3 :: wok=0 rain=0 refresh=1
+  - W8 buy belt_turbo#1 | refresh-free | buy stove_xiaolong#2 | buy proc_mallet#1 | buy srv_frisbee#3 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy proc_stinky#1 | buy srv_frisbee#2 | refresh-paid | buy srv_runner#1 :: wok=0 rain=0 refresh=2
+  - W10 buy srv_runner#0 | refresh-free | buy stove_xiaolong#2 | refresh-paid | buy splitter#0 | buy portal#2 :: wok=0 rain=0 refresh=2
+  - W11 refresh-free | buy proc_stinky#1 | refresh-paid | buy belt_turbo#1 :: wok=0 rain=0 refresh=2
+  - W12 buy srv_sniper#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=99 outcome=defeat failWave=30 gold=3725 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy belt_turbo#3 :: wok=0 rain=0 refresh=4
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | refresh-paid | buy stove_xiaolong#3 | refresh-paid | buy belt_turbo#1 | buy stove_bone#0 | buy srv_runner#3 :: wok=0 rain=0 refresh=3
+  - W7 buy proc_ice#2 | buy srv_runner#0 | buy srv_frisbee#3 | refresh-free | buy proc_flame#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=1
+  - W8 buy srv_frisbee#2 | buy proc_stinky#3 | refresh-free | buy proc_fryer#0 | buy stove_bone#3 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy stove_xiaolong#2 | buy proc_fryer#3 | refresh-paid | buy srv_frisbee#0 | buy srv_frisbee#3 :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | buy srv_sniper#0 | refresh-paid | buy stove_hotpot#0 | buy splitter#3 :: wok=0 rain=0 refresh=2
+  - W11 refresh-free | buy proc_mallet#0 | buy portal#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=2026 outcome=defeat failWave=30 gold=3817 hp=-6.25
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_ice#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy stove_xiaolong#3 | buy proc_ice#0 | buy proc_mallet#1 | refresh-free | buy stove_xiaolong#1 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_cumin#1 | buy proc_mallet#0 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W8 refresh-free | buy srv_runner#0 | buy stove_bone#1 | refresh-paid | buy portal#3 :: wok=0 rain=0 refresh=2
+  - W9 buy proc_stinky#1 | refresh-free | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | buy srv_runner#0 | buy stove_bone#2 | buy proc_cat#3 :: wok=0 rain=0 refresh=1
+  - W11 buy stove_hotpot#0 | buy proc_fryer#2 | refresh-free | buy srv_catapult#3 :: wok=0 rain=0 refresh=1
+  - W12 refresh-free | buy splitter#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S3 seed=1 outcome=defeat failWave=6 gold=131 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | buy proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | buy stove_xiaolong#1 | buy stove_baozi#3 | buy proc_cumin#2 :: wok=0 rain=0 refresh=1
+- S3 seed=42 outcome=defeat failWave=6 gold=155 hp=-2
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_cumin#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | buy proc_cumin#2 | buy proc_cumin#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_sniper#0 | buy proc_cumin#3 | buy srv_frisbee#1 | buy proc_mallet#2 :: wok=0 rain=0 refresh=0
+- S3 seed=99 outcome=defeat failWave=30 gold=2853 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | buy proc_cumin#3 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=2
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | buy stove_hotpot#0 | buy proc_cumin#1 | buy belt_turbo#3 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_baozi#1 | buy proc_fryer#3 | buy belt_turbo#2 | buy proc_mallet#0 :: wok=0 rain=0 refresh=0
+  - W8 buy stove_baozi#2 | buy proc_cumin#0 | buy belt_turbo#1 | refresh-free | buy srv_runner#1 | buy srv_runner#3 | buy proc_flame#0 | buy stove_hotpot#2 :: wok=0 rain=0 refresh=1
+  - W9 buy stove_baozi#3 | buy stove_bone#0 | buy proc_ice#1 | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=0
+  - W10 buy proc_stinky#0 | buy portal#1 | buy proc_flame#2 | buy srv_catapult#3 :: wok=0 rain=0 refresh=0
+  - W11 buy proc_cumin#0 | buy srv_runner#1 | buy proc_ice#2 | refresh-free | buy proc_cumin#1 | buy belt_turbo#3 | buy proc_ice#2 :: wok=0 rain=0 refresh=1
+  - W12 buy proc_fryer#3 | buy proc_mallet#2 | refresh-free | buy proc_cat#2 | buy belt_turbo#3 | buy srv_frisbee#0 :: wok=0 rain=0 refresh=1
+  - W13 buy proc_cumin#3 | buy srv_catapult#0 | buy proc_mallet#1 | refresh-free | buy proc_flame#0 :: wok=0 rain=0 refresh=1
+  - W14 buy proc_cat#3 | buy proc_cumin#2 | buy splitter#1 | refresh-free :: wok=0 rain=0 refresh=1
+  - W15 buy proc_fryer#1 | refresh-free | buy proc_cumin#0 | buy belt_turbo#1 :: wok=0 rain=0 refresh=1
+  - W16 buy proc_cumin#2 | buy belt_turbo#0 | buy belt_turbo#1 | buy proc_stinky#3 :: wok=0 rain=0 refresh=0
+  - W17 buy proc_cat#3 | buy belt_turbo#0 | buy proc_flame#1 | refresh-free | buy proc_ice#1 :: wok=0 rain=0 refresh=1
+  - W18 buy belt_turbo#2 | refresh-free | buy proc_ice#0 | buy proc_flame#2 :: wok=0 rain=0 refresh=1
+  - W19 buy proc_mallet#2 | refresh-free | buy proc_flame#3 | refresh-paid | buy proc_cumin#3 | buy splitter#1 :: wok=0 rain=0 refresh=2
+  - W20 refresh-free | buy proc_cumin#1 | buy proc_stinky#0 | buy splitter#3 :: wok=0 rain=0 refresh=1
+  - W21 buy proc_fryer#0 | refresh-free | buy proc_fryer#1 | refresh-paid | buy belt_turbo#2 | buy portal#0 :: wok=0 rain=0 refresh=2
+  - W22 buy proc_cat#0 | buy proc_cumin#2 | buy belt_turbo#1 | refresh-free | buy proc_cat#1 :: wok=0 rain=0 refresh=1
+  - W23 buy belt_turbo#0 | refresh-free | buy proc_cat#3 | buy splitter#0 :: wok=0 rain=0 refresh=1
+  - W24 buy portal#3 | refresh-free | buy proc_fryer#3 | buy proc_stinky#1 :: wok=0 rain=0 refresh=1
+  - W25 buy proc_cumin#3 | buy portal#2 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W26 refresh-free | buy proc_cumin#0 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W27 buy proc_cat#0 | buy proc_cumin#2 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | buy proc_ice#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W30 buy proc_cat#2 | buy proc_mallet#0 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+- S3 seed=2026 outcome=defeat failWave=6 gold=123 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 refresh-free | buy proc_cumin#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#3 | refresh-free | buy proc_cumin#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy stove_xiaolong#0 | buy stove_baozi#1 | buy proc_cumin#2 | buy proc_flame#3 :: wok=0 rain=0 refresh=0
+- S4 seed=1 outcome=defeat failWave=30 gold=3742 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#2 | refresh-free | buy proc_cumin#0 | refresh-paid | buy srv_frisbee#2 :: wok=0 rain=0 refresh=2
+  - W3 buy srv_catapult#3 | buy proc_flame#1 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | buy srv_catapult#1 :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | buy splitter#3 | buy belt_turbo#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 refresh-free | buy srv_sniper#0 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W7 buy srv_frisbee#3 | buy proc_mallet#0 | refresh-free | refresh-paid | buy proc_ice#0 | buy proc_ice#2 :: wok=0 rain=0 refresh=2
+  - W8 buy proc_fryer#1 | refresh-free | buy stove_bone#0 | buy proc_fryer#2 :: wok=0 rain=0 refresh=1
+  - W9 buy proc_mallet#1 | refresh-free | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | buy stove_hotpot#2 | refresh-paid | buy splitter#1 :: wok=0 rain=0 refresh=2
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=42 outcome=defeat failWave=30 gold=3686 hp=-7
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy srv_runner#2 :: wok=0 rain=0 refresh=1
+  - W3 buy proc_flame#2 | refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid | buy belt_turbo#0 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W6 buy proc_fryer#2 | refresh-free | buy stove_baozi#0 | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W7 buy srv_sniper#1 | refresh-free | refresh-paid | refresh-paid | buy proc_ice#0 | buy proc_mallet#3 :: wok=0 rain=0 refresh=3
+  - W8 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W9 buy stove_hotpot#3 | refresh-free | buy stove_hotpot#2 | buy splitter#3 | buy portal#1 :: wok=0 rain=0 refresh=1
+  - W10 refresh-free | refresh-paid | refresh-paid | buy srv_catapult#1 :: wok=0 rain=0 refresh=3
+  - W11 refresh-free | buy srv_sniper#0 | buy proc_mallet#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=3
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=2026 outcome=defeat failWave=2 gold=1 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#1 | refresh-free | buy srv_frisbee#0 :: wok=0 rain=0 refresh=1
+
+### R1
+
+- 前 3 批败波：W2、W6、W7
+- 保留摘要局数：19/20
+
+- S1 seed=20261226 outcome=defeat failWave=30 gold=3675 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | refresh-paid | buy stove_baozi#2 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W3 buy stove_xiaolong#0 | buy proc_flame#3 | buy belt_turbo#2 | refresh-free :: wok=1 rain=1 refresh=1
+  - W4 buy belt_turbo#3 | refresh-free | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=3
+  - W5 buy stove_xiaolong#2 | refresh-free | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=3
+  - W6 buy srv_frisbee#3 | refresh-free | buy srv_runner#0 | refresh-paid | buy stove_bone#2 | buy splitter#0 :: wok=0 rain=0 refresh=2
+  - W7 buy stove_bone#0 | buy proc_ice#2 | refresh-free | refresh-paid | buy proc_stinky#3 :: wok=0 rain=0 refresh=2
+  - W8 buy splitter#0 | buy srv_sniper#2 | refresh-free | buy srv_catapult#0 :: wok=0 rain=0 refresh=1
+  - W9 buy proc_ice#2 | refresh-free | buy stove_xiaolong#2 | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=1
+  - W10 buy proc_mallet#3 | refresh-free | buy portal#0 | refresh-paid :: wok=1 rain=0 refresh=2
+  - W11 refresh-free | buy proc_mallet#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+- S1 seed=1 outcome=defeat failWave=30 gold=3712 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy stove_xiaolong#0 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#1 | refresh-free | buy belt_turbo#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W6 refresh-free | refresh-paid | buy proc_ice#0 | refresh-paid | buy stove_bone#3 | buy proc_ice#0 :: wok=1 rain=0 refresh=3
+  - W7 buy proc_mallet#0 | buy srv_frisbee#3 | refresh-free | refresh-paid :: wok=1 rain=0 refresh=2
+  - W8 refresh-free | buy proc_fryer#2 | refresh-paid | buy stove_bone#1 | buy proc_fryer#3 :: wok=1 rain=0 refresh=2
+  - W9 buy srv_sniper#2 | refresh-free | refresh-paid | buy srv_runner#0 | buy srv_catapult#1 | buy proc_stinky#2 :: wok=0 rain=0 refresh=2
+  - W10 buy srv_sniper#2 | refresh-free | buy stove_hotpot#1 | refresh-paid | buy splitter#0 :: wok=1 rain=0 refresh=2
+  - W11 refresh-free | refresh-paid | refresh-paid | buy proc_stinky#0 :: wok=0 rain=0 refresh=3
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+- S1 seed=42 outcome=defeat failWave=30 gold=4434 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | buy stove_xiaolong#2 | buy proc_flame#3 | refresh-paid :: wok=1 rain=1 refresh=2
+  - W4 buy belt_turbo#2 | refresh-free | buy belt_turbo#1 | refresh-paid :: wok=1 rain=1 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | buy stove_bone#1 :: wok=1 rain=1 refresh=3
+  - W6 buy stove_hotpot#0 | refresh-free | buy srv_catapult#0 | buy srv_catapult#2 :: wok=1 rain=0 refresh=1
+  - W7 refresh-free | buy proc_mallet#0 | refresh-paid | buy srv_runner#1 :: wok=0 rain=0 refresh=2
+  - W8 buy proc_fryer#3 | buy proc_ice#0 | buy proc_ice#1 | refresh-free :: wok=0 rain=0 refresh=1
+  - W9 buy proc_fryer#0 | buy proc_mallet#1 | refresh-free | refresh-paid | buy srv_frisbee#3 :: wok=0 rain=0 refresh=2
+  - W10 buy stove_hotpot#0 | refresh-free | buy proc_cat#1 | buy portal#3 :: wok=1 rain=0 refresh=1
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+- S1 seed=99 outcome=defeat failWave=30 gold=4765 hp=-7
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=1 rain=1 refresh=3
+  - W4 refresh-free | buy proc_flame#0 | refresh-paid | buy belt_turbo#0 :: wok=1 rain=1 refresh=2
+  - W5 refresh-free | refresh-paid | buy proc_fryer#1 | refresh-paid | buy belt_turbo#0 :: wok=1 rain=1 refresh=3
+  - W6 buy srv_frisbee#0 | buy srv_frisbee#1 | buy srv_runner#3 | refresh-free | buy srv_runner#0 | buy proc_ice#1 :: wok=1 rain=1 refresh=1
+  - W7 buy stove_baozi#3 | refresh-free | buy proc_ice#0 | refresh-paid | buy stove_baozi#3 :: wok=1 rain=0 refresh=2
+  - W8 refresh-free | buy stove_bone#1 | refresh-paid | buy srv_runner#2 :: wok=1 rain=0 refresh=2
+  - W9 buy srv_sniper#1 | refresh-free | buy splitter#0 | buy srv_runner#1 | buy proc_mallet#3 :: wok=0 rain=0 refresh=1
+  - W10 buy stove_hotpot#0 | buy portal#2 | refresh-free | refresh-paid | buy proc_fryer#0 :: wok=1 rain=1 refresh=2
+  - W11 buy proc_mallet#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+- S1 seed=2026 outcome=defeat failWave=30 gold=3774 hp=-10.75
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#1 | refresh-free | refresh-paid | buy stove_xiaolong#1 | buy belt_turbo#3 :: wok=1 rain=1 refresh=2
+  - W4 refresh-free | buy stove_bone#0 | refresh-paid | buy stove_xiaolong#0 :: wok=0 rain=0 refresh=2
+  - W5 buy belt_turbo#2 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 buy srv_catapult#0 | buy splitter#1 | buy srv_runner#2 | refresh-free | buy splitter#1 | buy srv_runner#2 | buy proc_stinky#3 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_stinky#2 | refresh-free | refresh-paid | buy srv_frisbee#1 :: wok=1 rain=1 refresh=2
+  - W8 buy stove_baozi#0 | buy stove_baozi#1 | buy srv_catapult#3 | refresh-free :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | refresh-paid | buy stove_hotpot#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 refresh-free | refresh-paid | buy proc_ice#3 | refresh-paid :: wok=1 rain=0 refresh=3
+  - W11 refresh-free | buy portal#3 | refresh-paid | buy proc_fryer#0 :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | buy proc_ice#2 :: wok=1 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=3 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+- S2 seed=20261226 outcome=defeat failWave=30 gold=3649 hp=-8.50
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | refresh-paid | buy stove_baozi#2 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | buy stove_hotpot#1 | refresh-paid | buy belt_turbo#2 :: wok=1 rain=0 refresh=2
+  - W6 buy stove_xiaolong#0 | refresh-free | refresh-paid | buy proc_mallet#1 :: wok=1 rain=1 refresh=2
+  - W7 buy splitter#3 | refresh-free | buy proc_mallet#0 | refresh-paid :: wok=1 rain=1 refresh=2
+  - W8 buy srv_frisbee#1 | buy stove_xiaolong#2 | buy belt_turbo#0 | refresh-free :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy portal#1 | refresh-paid | refresh-paid | buy stove_bone#2 :: wok=1 rain=0 refresh=3
+  - W10 buy proc_stinky#1 | buy srv_ramen#2 | refresh-free | refresh-paid :: wok=1 rain=1 refresh=2
+  - W11 buy srv_catapult#1 | refresh-free | buy stove_hotpot#2 | buy proc_ice#1 :: wok=1 rain=1 refresh=1
+  - W12 buy proc_ice#2 | refresh-free | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=3
+  - W13 buy srv_sniper#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=1 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+- S2 seed=1 outcome=defeat failWave=30 gold=3779 hp=-8.50
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy proc_flame#1 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_hotpot#2 | buy belt_turbo#0 :: wok=1 rain=1 refresh=4
+  - W6 buy proc_ice#2 | buy srv_frisbee#1 | refresh-free | buy stove_xiaolong#3 | buy proc_stinky#1 | buy belt_turbo#0 :: wok=1 rain=1 refresh=1
+  - W7 refresh-free | buy srv_catapult#0 | buy stove_xiaolong#1 | buy proc_ice#2 :: wok=1 rain=1 refresh=1
+  - W8 buy proc_mallet#0 | buy srv_runner#1 | buy srv_runner#3 | refresh-free :: wok=0 rain=0 refresh=1
+  - W9 buy srv_catapult#2 | refresh-free | buy stove_baozi#1 | buy splitter#2 :: wok=0 rain=0 refresh=1
+  - W10 buy proc_stinky#2 | refresh-free | buy proc_fryer#0 | refresh-paid :: wok=1 rain=0 refresh=2
+  - W11 buy proc_mallet#0 | refresh-free | buy stove_baozi#0 | buy stove_bone#2 :: wok=0 rain=0 refresh=1
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+- S2 seed=42 outcome=defeat failWave=30 gold=3668 hp=-3.25
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W6 buy srv_sniper#1 | buy proc_ice#0 | buy proc_ice#2 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_baozi#3 | buy proc_mallet#2 | refresh-free | buy stove_hotpot#3 :: wok=0 rain=0 refresh=1
+  - W8 buy belt_turbo#1 | refresh-free | buy stove_xiaolong#2 | buy proc_mallet#1 | buy srv_frisbee#3 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy proc_stinky#1 | buy srv_frisbee#2 | refresh-paid | buy srv_runner#1 :: wok=0 rain=0 refresh=2
+  - W10 buy srv_runner#0 | refresh-free | buy stove_xiaolong#2 | refresh-paid | buy splitter#0 | buy portal#2 :: wok=1 rain=0 refresh=2
+  - W11 refresh-free | buy proc_stinky#2 | refresh-paid | buy belt_turbo#2 :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy srv_sniper#0 :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+- S2 seed=2026 outcome=defeat failWave=30 gold=3827 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_ice#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W6 buy stove_xiaolong#1 | buy srv_runner#2 | buy srv_frisbee#3 | refresh-free | buy proc_cumin#3 | buy srv_catapult#0 | buy splitter#1 | buy srv_runner#2 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_fryer#0 | refresh-free | buy belt_turbo#3 | refresh-paid | buy proc_ice#1 | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W8 buy belt_turbo#3 | refresh-free | refresh-paid | buy stove_bone#0 | buy srv_catapult#1 :: wok=0 rain=0 refresh=2
+  - W9 refresh-free | refresh-paid | buy srv_sniper#1 | refresh-paid | buy proc_fryer#2 :: wok=0 rain=0 refresh=3
+  - W10 buy stove_baozi#0 | buy stove_baozi#2 | refresh-free | buy stove_bone#1 | buy proc_cat#2 :: wok=1 rain=0 refresh=1
+  - W11 refresh-free | refresh-paid | buy proc_stinky#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W12 refresh-free | buy portal#2 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+- S3 seed=20261226 outcome=defeat failWave=6 gold=156 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#0 | buy proc_cumin#3 | refresh-free | buy proc_cumin#1 :: wok=1 rain=1 refresh=1
+  - W3 buy stove_baozi#0 | buy proc_cumin#1 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy proc_cumin#2 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W6 refresh-free | buy srv_frisbee#1 | buy stove_baozi#3 | buy proc_ice#0 :: wok=2 rain=1 refresh=1
+- S3 seed=1 outcome=defeat failWave=6 gold=148 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | buy proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | buy stove_xiaolong#1 | buy stove_baozi#3 | buy proc_cumin#2 :: wok=1 rain=1 refresh=1
+- S3 seed=42 outcome=defeat failWave=7 gold=120 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_cumin#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | buy proc_cumin#2 | buy proc_cumin#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W6 buy srv_sniper#0 | buy proc_cumin#3 | buy srv_frisbee#1 | buy proc_mallet#2 :: wok=2 rain=1 refresh=0
+  - W7 buy proc_cumin#0 | buy srv_runner#3 | buy proc_mallet#2 | refresh-free | buy portal#0 | buy srv_frisbee#1 | buy proc_stinky#2 | buy srv_frisbee#3 :: wok=2 rain=1 refresh=1
+- S3 seed=99 outcome=defeat failWave=30 gold=4000 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | buy proc_cumin#3 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=2
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W6 refresh-free | buy stove_hotpot#0 | buy proc_cumin#1 | buy belt_turbo#3 :: wok=1 rain=0 refresh=1
+  - W7 buy stove_baozi#0 | buy stove_baozi#3 | buy proc_fryer#2 | buy belt_turbo#1 :: wok=1 rain=0 refresh=0
+  - W8 buy stove_baozi#3 | buy srv_runner#0 | buy splitter#1 | buy proc_ice#2 :: wok=1 rain=1 refresh=0
+  - W9 buy stove_baozi#2 | buy proc_fryer#3 | buy belt_turbo#0 | buy stove_xiaolong#1 :: wok=2 rain=1 refresh=0
+  - W10 buy proc_cumin#0 | buy proc_cumin#1 | buy belt_turbo#3 | buy srv_frisbee#2 :: wok=1 rain=1 refresh=0
+  - W11 buy stove_baozi#2 | buy proc_cumin#1 | buy srv_runner#3 | refresh-free | buy stove_baozi#1 | buy splitter#0 | buy srv_ramen#3 :: wok=0 rain=0 refresh=1
+  - W12 buy proc_cumin#0 | buy proc_flame#1 | buy stove_xiaolong#2 | refresh-free | buy srv_runner#3 | buy srv_frisbee#0 | buy srv_frisbee#1 :: wok=0 rain=0 refresh=1
+  - W13 buy srv_runner#1 | buy portal#2 | refresh-free | buy proc_stinky#1 :: wok=1 rain=0 refresh=1
+  - W14 buy belt_turbo#1 | buy proc_flame#3 | refresh-free | buy splitter#0 | buy portal#1 | buy portal#3 :: wok=1 rain=0 refresh=1
+  - W15 buy proc_stinky#0 | buy proc_flame#3 | refresh-free | buy proc_cumin#1 :: wok=0 rain=0 refresh=1
+  - W16 refresh-free | buy proc_fryer#0 | refresh-paid | buy belt_turbo#1 | buy splitter#0 :: wok=1 rain=0 refresh=2
+  - W17 buy proc_cat#3 | buy splitter#0 | buy portal#2 | refresh-free :: wok=1 rain=0 refresh=1
+  - W18 buy proc_ice#2 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+- S3 seed=2026 outcome=defeat failWave=6 gold=140 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 refresh-free | buy proc_cumin#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#3 | refresh-free | buy proc_cumin#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy stove_xiaolong#0 | buy stove_baozi#1 | buy proc_cumin#2 | buy proc_flame#3 :: wok=1 rain=1 refresh=0
+- S4 seed=20261226 outcome=defeat failWave=30 gold=3757 hp=-7.75
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#0 | buy proc_cumin#3 | refresh-free | buy srv_frisbee#0 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | refresh-paid | buy srv_frisbee#3 | buy belt_turbo#0 :: wok=0 rain=0 refresh=2
+  - W4 buy proc_flame#3 | refresh-free | refresh-paid | buy belt_turbo#1 :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | buy stove_xiaolong#0 | buy stove_xiaolong#2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 refresh-free | refresh-paid | buy proc_mallet#2 | refresh-paid | buy splitter#2 :: wok=1 rain=0 refresh=3
+  - W7 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W8 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W9 buy srv_catapult#1 | refresh-free | buy stove_bone#0 | buy proc_fryer#2 :: wok=0 rain=0 refresh=1
+  - W10 buy srv_catapult#2 | buy srv_sniper#3 | refresh-free | buy proc_ice#1 :: wok=1 rain=0 refresh=1
+  - W11 buy stove_xiaolong#0 | buy proc_ice#1 | refresh-free | buy splitter#0 :: wok=0 rain=0 refresh=1
+  - W12 buy proc_cat#2 | buy proc_stinky#3 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W13 refresh-free | buy stove_xiaolong#2 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+- S4 seed=1 outcome=defeat failWave=30 gold=3809 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#2 | refresh-free | buy proc_cumin#0 | refresh-paid | buy srv_frisbee#2 :: wok=0 rain=0 refresh=2
+  - W3 buy srv_catapult#3 | buy proc_flame#1 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | buy srv_catapult#1 :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | buy splitter#3 | buy belt_turbo#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 refresh-free | buy srv_sniper#0 | refresh-paid | buy stove_xiaolong#3 :: wok=1 rain=0 refresh=2
+  - W7 buy srv_frisbee#1 | buy proc_mallet#3 | refresh-free | refresh-paid | buy proc_ice#3 :: wok=1 rain=0 refresh=2
+  - W8 buy proc_fryer#0 | buy stove_bone#3 | refresh-free | buy stove_xiaolong#3 | buy proc_fryer#1 :: wok=1 rain=0 refresh=1
+  - W9 buy stove_xiaolong#2 | buy stove_bone#1 | refresh-free | buy splitter#3 :: wok=0 rain=0 refresh=1
+  - W10 refresh-free | buy proc_stinky#1 | refresh-paid | refresh-paid | buy proc_ice#0 :: wok=1 rain=0 refresh=3
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+- S4 seed=42 outcome=defeat failWave=30 gold=3672 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy srv_runner#2 :: wok=0 rain=0 refresh=1
+  - W3 buy proc_flame#2 | refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid | buy belt_turbo#0 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W6 buy proc_fryer#2 | refresh-free | buy stove_baozi#0 | buy proc_ice#3 :: wok=1 rain=0 refresh=1
+  - W7 buy srv_sniper#0 | refresh-free | refresh-paid | buy proc_ice#3 :: wok=1 rain=1 refresh=2
+  - W8 buy proc_fryer#0 | refresh-free | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=3
+  - W9 buy stove_hotpot#2 | refresh-free | buy stove_hotpot#1 | buy splitter#2 | buy portal#0 :: wok=0 rain=0 refresh=1
+  - W10 refresh-free | refresh-paid | refresh-paid | buy srv_catapult#0 | buy srv_catapult#3 | buy proc_mallet#2 :: wok=1 rain=0 refresh=3
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | buy stove_bone#0 | buy stove_bone#2 :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=1 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=3 rain=2 refresh=4
+- S4 seed=99 outcome=defeat failWave=30 gold=4819 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#1 | refresh-free | buy proc_cumin#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W3 buy srv_frisbee#2 | refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=3
+  - W4 buy srv_frisbee#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_flame#2 | refresh-free | buy belt_turbo#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy belt_turbo#2 | refresh-free | buy proc_ice#0 | refresh-paid :: wok=1 rain=0 refresh=2
+  - W7 buy stove_hotpot#1 | buy srv_runner#2 | refresh-free | buy proc_ice#0 | buy proc_fryer#3 :: wok=1 rain=0 refresh=1
+  - W8 refresh-free | refresh-paid | buy srv_runner#0 | refresh-paid | buy proc_fryer#2 :: wok=0 rain=0 refresh=3
+  - W9 refresh-free | buy stove_bone#3 | buy srv_runner#2 | refresh-paid :: wok=1 rain=1 refresh=2
+  - W10 buy proc_mallet#0 | buy srv_sniper#3 | refresh-free | buy srv_runner#3 | buy portal#2 :: wok=1 rain=0 refresh=1
+  - W11 buy stove_xiaolong#0 | refresh-free | buy splitter#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 buy proc_stinky#2 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=4
+- S4 seed=2026 outcome=defeat failWave=2 gold=4 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#1 | refresh-free | buy srv_frisbee#0 :: wok=1 rain=1 refresh=1
+
+### R2
+
+- 前 3 批败波：W2、W3、W7
+- 保留摘要局数：18/20
+
+- S1 seed=20261226 outcome=defeat failWave=30 gold=1634 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair belt@(3,3)N | refresh-free | lock proc_cumin#2 | lock proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy proc_cumin#2->2 | repair dir stove_baozi@(2,5)->N | buy proc_cumin#3@(3,4) | refresh-free | buy proc_cumin#1@(3,3) | buy stove_baozi#0@(3,5) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_flame#2@(2,4) | refresh-free | merge-buy proc_cumin#1->2 | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(2,3) | buy stove_baozi#0@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W :: wok=0 rain=0 refresh=1
+  - W5 merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair dir stove_baozi@(2,5)->E | repair dir proc_flame@(2,4)->E | buy proc_fryer#3@(3,4) | refresh-free | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,3) | buy stove_baozi#1@(4,5) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy stove_xiaolong#1@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy stove_xiaolong#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy srv_runner#0@(2,0) | refresh-free | merge-buy stove_xiaolong#2->2 | lock proc_flame#3 :: wok=0 rain=0 refresh=1
+  - W7 merge-buy proc_flame#3->2 | repair dir belt_normal@(1,4)->S | buy stove_baozi#0@(5,5) | buy stove_xiaolong#1@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | belt@(0,1)N | repair dir stove_xiaolong@(0,5)->E | repair dir belt_normal@(0,4)->E | repair dir belt_normal@(0,3)->E | repair dir belt_normal@(0,2)->E | repair dir belt_normal@(0,1)->E | buy belt_turbo#2@(2,2) | refresh-free | buy stove_xiaolong#0@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy srv_frisbee#1@(4,0) | buy proc_ice#2@(2,1) | refresh-paid | lock stove_baozi#0 | lock srv_runner#2 :: wok=0 rain=0 refresh=2
+  - W8 merge-buy stove_baozi#0->3 | repair belt@(2,5)E | repair belt@(2,4)N | repair dir belt_normal@(2,5)->N | repair dir stove_xiaolong@(6,5)->N | merge-buy srv_runner#2->2 | repair dir belt_normal@(4,1)->N | repair dir proc_flame@(3,1)->E | buy proc_cumin#1@(2,5) | buy proc_flame#3@(2,4) | refresh-free | buy stove_baozi#3@(3,5) | buy proc_mallet#1@(4,4) | refresh-paid | buy srv_runner#1@(3,0) | buy srv_runner#3@(2,0) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 merge-buy proc_cumin#1->2 | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir stove_xiaolong@(1,5)->N | merge-buy srv_runner#0->2 | buy stove_baozi#3@(2,5) | buy portal#2@(4,3) | refresh-free | merge-buy stove_baozi#2->2 | buy proc_cumin#0@(4,2) | buy proc_cumin#1@(4,1) | buy srv_frisbee#3@(3,0) | refresh-paid | buy stove_baozi#1@(3,5) | buy belt_turbo#3@(1,4) | buy srv_runner#0@(2,0) | buy srv_runner#2@(5,0) | refresh-paid | buy stove_baozi#1@(5,5) | merge-buy stove_baozi#3->2 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy portal#2->2 | repair dir belt_normal@(5,3)->N | merge-buy srv_frisbee#1->2 | repair dir proc_flame@(3,1)->N | repair dir proc_cumin@(4,1)->W | buy proc_flame#3@(1,3) | buy proc_mallet#0@(1,2) | refresh-free | merge-buy proc_cumin#3->2 | repair dir belt_normal@(5,3)->S | repair dir belt_normal@(5,2)->N | merge-buy srv_runner#2->3 | repair belt@(4,5)W | refresh-paid | merge-buy proc_flame#1->2 | repair dir stove_baozi@(2,5)->E | repair belt@(1,3)N | refresh-paid | buy proc_cumin#3@(4,5) | refresh-paid :: wok=0 rain=0 refresh=4
+  - W11 buy proc_flame#0@(1,3) | buy srv_sniper#3@(2,0) | buy portal#2@(1,1) | repair portal#102 role/dir | repair dir belt_normal@(0,1)->N | refresh-free | merge-buy stove_xiaolong#1->2 | buy proc_cumin#3@(5,4) | buy stove_xiaolong#2@(0,5) | buy proc_ice#0@(5,3) | refresh-paid | buy stove_baozi#1@(6,5) | refresh-paid | refresh-paid | refresh-paid | lock proc_mallet#3 :: wok=0 rain=0 refresh=5
+  - W12 merge-buy proc_mallet#3->2 | repair dir proc_cumin@(5,4)->S | buy proc_spotlight#1@(2,4) | buy proc_stinky#2@(5,2) | refresh-free | merge-buy proc_cumin#0->3 | repair belt@(3,3)N | repair dir proc_ice@(5,3)->N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->N | move stove stove_xiaolong (4,5)->(4,5) | belt@(4,4)N | belt@(4,3)N | merge-buy proc_ice#1->2 | repair dir belt_normal@(6,4)->S | repair dir belt_normal@(6,3)->N | buy proc_cumin#2@(3,3) | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(1,4)N | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 buy proc_ice#0@(4,4) | buy srv_frisbee#1@(4,0) | refresh-free | buy proc_fryer#0@(4,3) | buy belt_turbo#2@(1,4) | buy proc_stinky#1@(5,1) | buy proc_cat#3@(0,4) | refresh-paid | buy srv_sniper#1@(1,0) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 buy proc_flame#0@(0,3) | buy portal#3@(0,2) | buy splitter#1@(0,1) | buy splitter#2@(6,4) | refresh-free | merge-buy splitter#1->2 | merge-buy proc_stinky#3->2 | repair belt@(5,4)N | repair dir belt_normal@(5,4)->W | repair dir portal@(5,3)->W | repair dir belt_normal@(6,2)->N | buy proc_cumin#0@(5,4) | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(3,3)N :: wok=0 rain=0 refresh=2
+  - W15 buy srv_catapult#0@(5,0) | buy srv_ramen#1@(6,0) | buy proc_ice#2@(3,3) | buy proc_cat#3@(6,3) | refresh-free | merge-buy proc_flame#1->3 | repair belt@(4,2)N | repair belt@(1,3)N | buy proc_stinky#0@(4,2) | refresh-paid | lock proc_fryer#3 | lock portal#1 | buy proc_cumin#0@(1,3) | refresh-paid | lock srv_sniper#2 | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 merge-buy proc_fryer#3->2 | repair belt@(3,4)N | repair belt@(4,3)N | merge-buy srv_sniper#2->2 | merge-buy portal#1->3 | repair dir proc_fryer@(0,3)->S | merge-buy proc_ice#0->2 | repair belt@(3,3)N | repair belt@(4,4)N | refresh-free | buy proc_ice#0@(3,4) | refresh-paid | buy proc_flame#0@(3,3) | refresh-paid | refresh-paid | buy stove_baozi#0@(5,5) | belt@(5,3)N | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W17 buy belt_turbo#2@(4,4) | buy srv_runner#1@(2,0) | buy splitter#3@(4,3) | refresh-free | merge-buy belt_turbo#1->2 | repair belt@(4,4)N | repair belt@(1,4)N | buy proc_stinky#2@(4,4) | merge-buy proc_stinky#3->2 | repair belt@(4,4)N | refresh-paid | buy proc_fryer#2@(4,4) | buy portal#0@(1,4) | repair portal#170 role/dir | repair dir proc_fryer@(0,3)->N | repair dir proc_cat@(0,4)->N | refresh-paid | buy proc_mallet#2@(5,3) | refresh-paid | buy proc_cumin#3@(6,2) | refresh-paid | merge-buy stove_baozi#0->3 | move stove stove_baozi (6,5)->(6,5) :: wok=0 rain=0 refresh=5
+  - W18 repair belt@(6,4)N | buy proc_fryer#1@(6,4) | buy stove_baozi#2@(3,5) | buy stove_bone#3@(2,5) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-free | merge-buy proc_fryer#3->2 | repair belt@(6,4)N | buy stove_xiaolong#1@(5,5) | merge-buy stove_xiaolong#2->3 | buy proc_mallet#0@(6,4) | refresh-paid | buy stove_baozi#2@(4,5) | buy stove_hotpot#1@(1,5) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 merge-buy proc_cumin#1->2 | repair belt@(1,3)N | merge-buy stove_baozi#0->2 | buy belt_turbo#2@(1,3) | buy portal#3@(6,1) | refresh-free | merge-buy portal#1->2 | repair belt@(6,1)N | buy stove_baozi#0@(4,5) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-paid | refresh-paid | merge-buy proc_mallet#2->2 | repair belt@(6,4)N | buy portal#1@(6,4) | repair belt@(1,4)N | repair portal#151 role/dir | buy stove_baozi#3@(5,5) | refresh-paid | merge-buy stove_baozi#1->2 | buy proc_fryer#3@(1,4) | refresh-paid | lock proc_cat#0 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_cat#0->2 | repair belt@(0,4)N | buy stove_baozi#3@(5,5) | sell belt_normal@(6,1) | buy proc_spotlight#2@(6,1) | repair dir proc_cat@(6,3)->S | repair dir proc_cumin@(6,2)->S | refresh-free | buy proc_cumin#3@(0,4) | refresh-paid | merge-buy proc_spotlight#2->2 | repair belt@(2,4)N | refresh-paid | buy portal#2@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy portal#2->2 :: wok=0 rain=0 refresh=8
+  - W21 repair belt@(2,4)N | buy proc_flame#2@(2,4) | refresh-free | sell proc_cumin@(0,4) | buy portal#1@(0,4) | refresh-paid | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(2,4)N | buy belt_turbo#2@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 merge-buy belt_turbo#2->3 | repair belt@(2,4)N | repair belt@(2,2)N | repair belt@(1,3)N | refresh-free | buy proc_flame#0@(2,4) | buy proc_flame#3@(2,2) | buy belt_turbo#2@(1,3) | refresh-paid | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(2,4)N | buy belt_turbo#0@(2,4) | sell proc_ice@(3,4) | buy proc_mallet#3@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(2,4)N | buy proc_cumin#0@(2,4) :: wok=0 rain=0 refresh=9
+  - W23 sell proc_cumin@(2,4) | buy proc_fryer#1@(2,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(2,4)N | repair belt@(4,4)N | repair belt@(1,4)N | buy portal#3@(2,4) | repair portal#243 role/dir | sell belt_normal@(4,4) | buy proc_spotlight#0@(4,4) | refresh-paid | buy belt_turbo#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell belt_turbo@(1,4) | buy proc_fryer#0@(1,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S1 seed=1 outcome=victory failWave=- gold=1490 hp=16
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#0@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#1->2 | repair dir stove_baozi@(2,3)->N | buy stove_baozi#3@(3,3) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,4) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-free | lock proc_cumin#2 :: wok=0 rain=0 refresh=1
+  - W4 merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(4,5) | refresh-free | buy stove_xiaolong#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | merge-buy stove_baozi#3->3 | refresh-free | buy proc_flame#2@(3,4) | buy belt_turbo#3@(3,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#1->2 | repair dir belt_normal@(4,4)->N | buy proc_cumin#0@(2,4) | buy stove_baozi#3@(3,5) | belt@(3,4)N | buy srv_runner#2@(2,0) | refresh-free | buy proc_cumin#2@(3,4) | buy stove_baozi#3@(4,5) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | lock stove_baozi#1 :: wok=0 rain=0 refresh=2
+  - W7 merge-buy stove_baozi#1->2 | buy proc_cumin#3@(3,4) | buy proc_flame#0@(2,3) | buy portal#2@(2,2) | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir stove_xiaolong@(1,5)->N | repair dir portal@(0,1)->E | refresh-free | merge-buy srv_runner#0->2 | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair dir portal@(0,1)->N | repair dir stove_baozi@(3,5)->W | repair dir proc_cumin@(3,4)->W | repair dir belt_turbo@(3,3)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->S | buy proc_cumin#3@(2,1) | buy proc_flame#2@(4,4) | refresh-paid | buy srv_runner#0@(3,0) | refresh-paid | lock proc_cumin#2 | lock proc_flame#0 :: wok=0 rain=0 refresh=3
+  - W8 merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair dir stove_baozi@(3,5)->N | repair dir proc_flame@(3,1)->N | repair dir stove_baozi@(2,5)->E | repair dir belt_normal@(4,2)->N | merge-buy proc_flame#0->2 | repair dir belt_normal@(5,4)->N | buy srv_runner#3@(2,0) | buy proc_ice#1@(3,4) | refresh-free | buy proc_cumin#1@(4,3) | buy stove_baozi#3@(4,5) | belt@(4,4)N | refresh-paid | buy proc_flame#1@(4,4) | buy belt_turbo#3@(4,2) | refresh-paid | buy stove_baozi#3@(5,5) :: wok=0 rain=0 refresh=3
+  - W9 merge-buy stove_baozi#1->2 | buy proc_fryer#3@(4,1) | buy stove_xiaolong#0@(5,5) | buy srv_frisbee#2@(4,0) | refresh-free | merge-buy srv_runner#3->2 | repair dir proc_cumin@(2,1)->S | repair dir belt_turbo@(4,2)->S | repair dir proc_fryer@(4,1)->N | repair dir proc_flame@(3,1)->E | buy stove_baozi#1@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy proc_flame#0@(1,4) | refresh-paid | merge-buy stove_xiaolong#2->2 | repair dir stove_baozi@(6,5)->N | buy proc_fryer#0@(1,3) | refresh-paid | lock proc_flame#0 | lock proc_flame#1 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy proc_flame#0->3 | repair belt@(4,4)E | repair dir belt_turbo@(3,3)->N | buy proc_flame#1@(4,4) | buy srv_catapult#2@(3,0) | buy srv_ramen#3@(2,0) | refresh-free | merge-buy proc_fryer#2->2 | merge-buy belt_turbo#3->2 | repair belt@(3,3)N | refresh-paid :: wok=0 rain=0 refresh=2
+  - W11 buy proc_cumin#2@(3,3) | buy proc_flame#3@(1,2) | buy proc_ice#0@(1,1) | buy proc_stinky#1@(5,4) | refresh-free | buy srv_catapult#2@(5,0) | buy srv_runner#1@(6,0) | buy proc_stinky#0@(5,3) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(3,3)N | repair belt@(4,3)N | repair dir belt_turbo@(4,2)->N | buy proc_cumin#1@(3,3) | buy proc_cumin#2@(4,3) | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(3,3)N | repair dir proc_stinky@(5,3)->N | lock proc_flame#0 :: wok=0 rain=0 refresh=3
+  - W12 merge-buy proc_flame#0->2 | repair belt@(4,4)N | repair belt@(4,3)N | buy proc_cumin#2@(3,3) | buy stove_bone#1@(1,5) | belt@(1,4)N | repair dir stove_bone@(1,5)->N | buy proc_mallet#3@(4,4) | refresh-free | merge-buy portal#1->2 | repair dir proc_cumin@(2,3)->S | repair dir proc_cumin@(2,1)->N | repair belt@(0,1)N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy proc_cumin#3@(4,3) | buy proc_flame#2@(1,4) | refresh-paid | merge-buy proc_cumin#3->3 | repair dir stove_baozi@(2,5)->N :: wok=0 rain=0 refresh=2
+  - W13 repair belt@(3,3)N | repair belt@(4,3)N | repair belt@(1,3)N | merge-buy proc_ice#0->2 | repair belt@(3,4)N | buy belt_turbo#2@(3,4) | buy splitter#1@(3,3) | buy proc_mallet#3@(4,3) | refresh-free | merge-buy srv_catapult#2->2 | buy proc_fryer#3@(1,3) | buy srv_frisbee#0@(5,0) | refresh-paid | merge-buy srv_frisbee#1->2 | refresh-paid | refresh-paid | lock proc_stinky#3 :: wok=0 rain=0 refresh=4
+  - W14 merge-buy proc_stinky#3->2 | repair dir portal@(5,5)->W | repair dir belt_normal@(6,3)->N | repair dir belt_normal@(6,4)->N | buy proc_cumin#1@(5,2) | buy srv_runner#0@(5,0) | merge-buy srv_runner#2->3 | refresh-free | merge-buy proc_mallet#0->2 | repair belt@(4,4)N | buy proc_cumin#2@(4,4) | buy portal#1@(5,1) | repair portal#114 role/dir | refresh-paid | buy stove_bone#1@(5,5) | belt@(5,4)N | belt@(5,3)N | refresh-paid | merge-buy proc_cumin#0->2 :: wok=0 rain=0 refresh=3
+  - W15 repair belt@(4,4)N | buy proc_cumin#2@(4,4) | buy portal#0@(5,4) | repair dir stove_bone@(5,5)->W | buy proc_mallet#3@(5,3) | buy proc_cat#1@(0,5) | refresh-free | merge-buy portal#2->3 | repair belt@(2,4)N | repair dir belt_normal@(6,1)->S | buy proc_stinky#1@(2,4) | refresh-paid | buy proc_cumin#0@(0,4) | merge-buy proc_cumin#1->2 | repair belt@(4,4)N :: wok=0 rain=0 refresh=2
+  - W16 buy proc_flame#2@(4,4) | buy belt_turbo#3@(0,3) | buy srv_runner#0@(1,0) | buy proc_ice#1@(0,2) | refresh-free | merge-buy stove_bone#1->2 | buy srv_catapult#3@(5,0) | buy srv_frisbee#2@(6,0) | buy proc_mallet#0@(0,1) | refresh-paid | buy stove_baozi#3@(5,5) | belt@(5,4)N | belt@(5,1)N | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(3,4)N :: wok=0 rain=0 refresh=3
+  - W17 merge-buy proc_mallet#3->2 | repair belt@(5,3)N | sell belt_normal@(6,4) | buy proc_spotlight#2@(6,4) | refresh-free | merge-buy proc_flame#0->2 | repair belt@(4,4)N | buy proc_fryer#2@(3,4) | buy proc_flame#3@(4,4) | buy portal#1@(5,4) | refresh-paid | buy proc_stinky#1@(5,3) | refresh-paid | merge-buy stove_baozi#2->3 | buy proc_ice#0@(5,1) | refresh-paid | lock proc_ice#0 | refresh-paid | lock proc_ice#2 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 merge-buy proc_ice#0->2 | repair belt@(0,2)N | buy stove_xiaolong#1@(4,5) | buy portal#3@(0,2) | repair portal#178 role/dir | buy proc_ice#2@(6,3) | refresh-free | refresh-paid | buy stove_baozi#3@(6,5) | refresh-paid | merge-buy portal#3->2 | repair belt@(0,2)N | buy stove_xiaolong#1@(5,5) | refresh-paid | buy proc_cumin#3@(0,2) | buy proc_flame#1@(6,2) | refresh-paid | refresh-paid | lock proc_fryer#1 :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_fryer#1->2 | repair belt@(3,4)N | merge-buy proc_flame#0->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(6,2)N | repair dir belt_normal@(6,1)->N | buy proc_flame#3@(3,4) | buy portal#2@(4,4) | refresh-free | merge-buy proc_stinky#2->2 | repair belt@(2,4)N | buy proc_fryer#0@(2,4) | refresh-paid | buy portal#2@(1,4) | repair portal#203 role/dir | refresh-paid | refresh-paid | buy proc_cumin#2@(6,2) | refresh-paid :: wok=0 rain=0 refresh=5
+  - W20 merge-buy proc_cumin#1->3 | repair belt@(5,2)N | repair belt@(0,4)N | repair belt@(6,2)N | buy proc_flame#3@(5,2) | refresh-free | buy proc_cumin#1@(0,4) | buy proc_ice#0@(6,2) | buy splitter#2@(6,1) | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(3,4)N | merge-buy splitter#1->2 | repair belt@(3,3)N | buy proc_stinky#3@(3,4) | refresh-paid | buy proc_stinky#1@(3,3) | merge-buy proc_stinky#3->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair belt@(5,3)N | refresh-paid | lock proc_ice#1 :: wok=0 rain=0 refresh=4
+  - W21 merge-buy proc_ice#0->3 | repair belt@(5,1)N | repair belt@(6,3)N | repair belt@(6,2)N | buy proc_ice#1@(3,4) | buy proc_stinky#3@(3,3) | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-free | refresh-paid | buy proc_flame#2@(5,3) | buy proc_flame#3@(5,1) | refresh-paid | buy proc_cumin#2@(6,3) | refresh-paid | buy proc_fryer#2@(6,2) | refresh-paid | refresh-paid | merge-buy proc_fryer#3->3 | repair belt@(2,4)N | repair belt@(6,2)N | buy proc_cat#2@(2,4) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(0,4)N | repair belt@(6,3)N | lock stove_xiaolong#3 :: wok=0 rain=0 refresh=7
+  - W22 merge-buy stove_xiaolong#3->2 | merge-buy proc_flame#0->2 | repair belt@(5,3)N | merge-buy portal#1->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(5,4)N | merge-buy proc_cat#2->2 | refresh-free | buy stove_xiaolong#0@(0,5) | buy proc_cat#1@(4,4) | refresh-paid | buy proc_stinky#2@(1,4) | refresh-paid | buy belt_turbo#2@(5,4) | refresh-paid | buy proc_ice#2@(5,3) | refresh-paid :: wok=0 rain=0 refresh=5
+  - W23 buy portal#2@(0,4) | repair portal#254 role/dir | buy splitter#0@(6,3) | sell belt_normal@(6,2) | buy proc_spotlight#3@(6,2) | refresh-free | merge-buy proc_stinky#0->2 | repair belt@(1,4)N | buy belt_turbo#1@(1,4) | refresh-paid | merge-buy belt_turbo#1->3 | repair belt@(1,4)N | repair belt@(5,4)N | buy portal#3@(1,4) | buy proc_cat#2@(5,4) | refresh-paid | refresh-paid | merge-buy proc_spotlight#0->2 | repair belt@(6,4)N | refresh-paid | lock portal#0 | lock portal#3 | buy proc_flame#1@(6,4) | refresh-paid :: wok=0 rain=0 refresh=6
+  - W24 merge-buy portal#0->2 | repair belt@(1,4)N | buy portal#3@(1,4) | repair belt@(0,4)N | repair belt@(0,3)N | buy proc_mallet#2@(0,4) | refresh-free | buy portal#2@(0,3) | repair portal#284 role/dir | refresh-paid | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(3,4)N | merge-buy proc_cat#1->2 | repair belt@(5,4)N | refresh-paid | buy belt_turbo#2@(3,4) | buy proc_stinky#1@(5,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W25 refresh-free | sell proc_flame@(6,4) | buy proc_flame#1@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell belt_turbo@(3,4) | buy splitter#2@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#0->2 | repair belt@(3,4)N | buy splitter#2@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 sell proc_flame@(6,4) | buy proc_spotlight#2@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S1 seed=42 outcome=victory failWave=- gold=1050 hp=140
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | merge-buy proc_cumin#1->2 | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | repair dir stove_baozi@(2,5)->N | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,4) | buy stove_baozi#1@(3,5) | refresh-free | refresh-paid | buy proc_cumin#3@(2,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy stove_xiaolong#2@(2,5) | refresh-free | buy stove_baozi#2@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(3,4)N :: wok=0 rain=0 refresh=2
+  - W5 buy stove_baozi#1@(4,5) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy proc_flame#0@(3,4) | refresh-free | merge-buy stove_baozi#0->3 | refresh-paid | refresh-paid | lock proc_flame#2 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#2->2 | repair dir belt_normal@(4,4)->N | move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy proc_cumin#1@(3,4) | buy srv_catapult#3@(2,0) | buy splitter#0@(3,3) | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->N | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W7 buy stove_xiaolong#3@(4,5) | buy srv_sniper#0@(4,0) | buy proc_ice#1@(2,3) | buy srv_frisbee#2@(1,0) | refresh-free | buy stove_baozi#0@(1,5) | buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy proc_ice#2@(2,2) | refresh-paid | lock stove_baozi#1 :: wok=0 rain=0 refresh=2
+  - W8 merge-buy stove_baozi#1->2 | buy proc_fryer#3@(2,1) | buy srv_runner#0@(5,0) | buy srv_frisbee#2@(0,0) | refresh-free | buy proc_cumin#0@(4,4) | merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair belt@(2,4)N | repair belt@(4,4)N | buy stove_baozi#3@(5,5) | refresh-paid | merge-buy srv_runner#3->2 | refresh-paid | merge-buy srv_frisbee#0->2 :: wok=0 rain=0 refresh=3
+  - W9 merge-buy proc_ice#0->2 | repair belt@(2,3)N | buy proc_fryer#3@(3,4) | buy srv_runner#1@(1,0) | buy srv_frisbee#2@(5,0) | refresh-free | buy proc_cumin#1@(3,2) | buy srv_runner#0@(6,0) | buy proc_ice#2@(2,4) | buy proc_ice#3@(2,3) | refresh-paid | buy proc_mallet#0@(4,4) | refresh-paid | lock proc_ice#3 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy stove_xiaolong#0->2 | move stove stove_xiaolong (6,5)->(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | merge-buy srv_runner#1->2 | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | merge-buy proc_ice#3->2 | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | buy splitter#2@(4,3) | repair dir belt_normal@(5,3)->N | refresh-free | buy proc_flame#0@(4,2) | buy srv_sniper#2@(6,0) | buy proc_ice#1@(4,1) | refresh-paid | lock proc_fryer#0 | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=5
+  - W11 merge-buy proc_fryer#0->2 | repair belt@(3,4)N | buy stove_xiaolong#3@(2,5) | belt@(2,4)N | belt@(2,3)N | buy portal#2@(3,4) | buy proc_ice#1@(2,4) | refresh-free | buy stove_baozi#2@(4,5) | buy stove_bone#3@(0,5) | belt@(0,4)N | refresh-paid | merge-buy proc_ice#3->3 | repair belt@(2,4)N | repair belt@(2,2)N | repair belt@(0,2)N :: wok=0 rain=0 refresh=2
+  - W12 merge-buy splitter#2->2 | repair belt@(4,3)N | buy belt_turbo#3@(2,4) | buy proc_stinky#0@(2,3) | refresh-free | merge-buy stove_baozi#0->2 | repair dir stove_xiaolong@(6,5)->N | merge-buy srv_sniper#1->2 | buy belt_turbo#2@(2,2) | buy srv_runner#3@(6,0) | refresh-paid | buy proc_cumin#3@(4,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 merge-buy proc_cumin#2->2 | repair belt@(4,3)N | merge-buy portal#3->2 | repair belt@(3,4)N | repair belt@(0,3)N | refresh-free | buy proc_fryer#2@(3,4) | buy splitter#1@(4,3) | refresh-paid | buy proc_cumin#2@(1,4) | buy portal#1@(1,3) | repair portal#120 role/dir | buy proc_stinky#0@(1,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W14 sell belt_normal@(1,1) | buy proc_spotlight#1@(1,1) | refresh-free | merge-buy proc_stinky#2->2 | repair belt@(2,3)N | buy proc_flame#0@(2,3) | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(2,3)N | buy proc_cumin#3@(2,3) | refresh-paid | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(2,4)N | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(1,4)N | refresh-paid :: wok=0 rain=0 refresh=6
+  - W15 buy proc_fryer#0@(2,4) | buy belt_turbo#1@(5,4) | buy belt_turbo#2@(5,3) | refresh-free | merge-buy proc_fryer#1->2 | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | refresh-paid | buy proc_fryer#1@(5,2) | buy proc_stinky#3@(5,1) | refresh-paid | buy proc_fryer#0@(0,4) | buy proc_ice#1@(0,3) | refresh-paid | buy splitter#0@(0,2) | refresh-paid | refresh-paid | lock belt_turbo#3 :: wok=0 rain=0 refresh=6
+  - W16 merge-buy belt_turbo#3->2 | repair dir belt_normal@(6,4)->N | merge-buy splitter#1->2 | repair belt@(4,3)N | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy proc_ice#0@(4,3) | refresh-paid | buy belt_turbo#2@(6,4) | refresh-paid | buy belt_turbo#0@(6,3) | buy portal#2@(6,2) | refresh-paid | refresh-paid | merge-buy portal#1->3 | repair belt@(1,3)N | refresh-paid :: wok=0 rain=0 refresh=6
+  - W17 buy stove_xiaolong#1@(5,5) | belt@(5,4)N | buy proc_spotlight#0@(6,2) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-free | merge-buy stove_xiaolong#3->2 | merge-buy belt_turbo#0->3 | repair belt@(5,3)N | repair belt@(6,4)N | repair belt@(6,3)N | buy belt_turbo#1@(1,4) | buy proc_cat#2@(1,3) | refresh-paid | buy stove_xiaolong#0@(5,5) | buy belt_turbo#2@(5,4) | buy splitter#3@(5,3) | refresh-paid | lock proc_spotlight#0 | lock proc_spotlight#2 | refresh-paid | refresh-paid | lock proc_ice#3 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 merge-buy proc_spotlight#0->2 | repair belt@(6,2)N | merge-buy proc_ice#3->2 | repair belt@(4,3)N | buy proc_stinky#1@(4,3) | sell belt_normal@(6,1) | buy proc_spotlight#2@(6,1) | refresh-free | refresh-paid | buy proc_cumin#1@(6,4) | refresh-paid | merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(2,3)N | repair belt@(6,4)N | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W19 buy proc_flame#2@(3,4) | buy splitter#0@(2,3) | refresh-free | buy portal#2@(6,4) | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(4,3)N | buy proc_mallet#0@(4,3) | refresh-paid | merge-buy proc_fryer#3->3 | repair belt@(2,4)N | repair belt@(0,4)N | buy proc_cumin#0@(2,4) | buy proc_ice#1@(0,4) | refresh-paid | buy proc_fryer#0@(6,3) | buy proc_spotlight#2@(5,2) | merge-buy proc_spotlight#3->2 | refresh-paid | buy proc_flame#3@(6,2) | refresh-paid | lock splitter#0 :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_flame#1->3 | repair belt@(3,4)N | repair belt@(4,2)N | repair belt@(6,2)N | merge-buy splitter#0->3 | repair belt@(3,3)N | repair belt@(2,3)N | repair belt@(5,3)N | repair belt@(5,2)N | sell belt_normal@(3,4) | buy proc_spotlight#3@(3,4) | refresh-free | merge-buy proc_mallet#1->2 | repair belt@(4,4)N | buy proc_mallet#2@(3,3) | refresh-paid | refresh-paid | buy portal#1@(2,3) | repair portal#211 role/dir | repair dir proc_fryer@(6,3)->S | repair dir belt_normal@(6,2)->S | buy proc_stinky#2@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | lock belt_turbo#2 :: wok=0 rain=0 refresh=9
+  - W21 merge-buy belt_turbo#2->2 | repair belt@(5,4)N | buy proc_cumin#1@(4,2) | buy proc_flame#0@(5,4) | refresh-free | buy belt_turbo#1@(5,3) | buy belt_turbo#3@(5,2) | refresh-paid | sell belt_normal@(6,2) | refresh-paid | buy proc_flame#1@(6,2) | repair dir proc_flame@(6,2)->S | refresh-paid | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(2,4)N | merge-buy proc_flame#1->2 | repair belt@(5,4)N | refresh-paid | buy proc_fryer#0@(5,4) | refresh-paid | refresh-paid | buy splitter#0@(2,4) | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 sell proc_ice@(0,4) | repair belt@(0,4)N | refresh-free | buy proc_flame#3@(0,4) | refresh-paid | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(5,3)N | buy proc_cumin#1@(5,3) | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(5,4)N | refresh-paid | buy belt_turbo#0@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 sell proc_cumin@(5,3) | buy proc_ice#0@(5,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 sell proc_flame@(0,4) | repair belt@(0,4)N | refresh-free | buy proc_flame#3@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | sell belt_turbo@(5,4) | buy proc_cumin#2@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_cumin@(5,4) | buy proc_fryer#2@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 sell proc_ice@(5,3) | buy proc_spotlight#2@(5,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_spotlight#0->3 | repair belt@(3,4)N | repair belt@(5,3)N | merge-buy portal#1->2 | repair portal#184 role/dir | buy proc_spotlight#3@(2,3) | buy belt_turbo#2@(3,4) :: wok=0 rain=0 refresh=9
+  - W28 buy proc_fryer#0@(5,3) | refresh-free | sell proc_flame@(0,4) | repair belt@(0,4)N | refresh-paid | buy proc_flame#0@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(5,4)N | buy proc_fryer#3@(5,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 sell belt_turbo@(3,4) | buy proc_spotlight#2@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_spotlight#3->2 | repair belt@(3,4)N | buy proc_cat#2@(3,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | sell proc_flame@(0,4) | buy proc_stinky#2@(0,4) | refresh-paid | merge-buy proc_cat#2->2 | repair belt@(3,4)N | buy proc_mallet#1@(3,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#0->3 | repair belt@(4,4)N | repair belt@(1,2)N | repair belt@(0,4)N | buy proc_stinky#2@(4,4) | refresh-paid | buy proc_flame#3@(0,4) | buy belt_turbo#2@(1,2) | refresh-paid | refresh-paid | merge-buy proc_mallet#3->2 | repair belt@(3,4)N | buy proc_flame#0@(3,4) | refresh-paid :: wok=0 rain=0 refresh=9
+- S1 seed=99 outcome=defeat failWave=7 gold=48 hp=-1.75
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_flame#0@(3,5) | repair belt@(3,4)N | buy belt_turbo#2@(3,4) | refresh-free | refresh-paid | lock proc_flame#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 merge-buy proc_flame#0->2 | buy proc_cumin#3@(3,5) | buy stove_xiaolong#2@(2,5) | belt@(2,4)N | belt@(2,3)N | belt@(2,2)N | belt@(2,1)N | repair dir belt_normal@(2,4)->E | repair dir belt_normal@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | lock proc_cumin#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 merge-buy proc_cumin#1->2 | repair dir stove_xiaolong@(2,5)->N | buy proc_cumin#2@(2,4) | buy proc_fryer#0@(2,3) | buy stove_baozi#3@(3,5) | refresh-free | refresh-paid | merge-buy stove_baozi#2->2 :: wok=0 rain=0 refresh=2
+  - W5 buy stove_xiaolong#3@(3,5) | buy belt_turbo#1@(2,2) | refresh-free | merge-buy stove_xiaolong#2->2 | buy stove_baozi#1@(3,5) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 buy proc_cumin#0@(2,1) | buy proc_ice#3@(4,5) | repair dir proc_ice@(4,5)->W | buy proc_mallet#1@(4,4) | repair dir proc_mallet@(4,4)->W | buy splitter#2@(4,3) | refresh-free | merge-buy proc_cumin#0->2 | repair dir stove_xiaolong@(2,5)->E :: wok=0 rain=0 refresh=1
+  - W7 merge-buy belt_turbo#0->2 | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(2,4) | buy stove_xiaolong#1@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | refresh-free | merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair dir belt_normal@(1,4)->N | buy stove_baozi#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->S | repair dir belt_normal@(5,2)->S | repair dir belt_normal@(5,1)->S | buy srv_runner#0@(2,0) | refresh-paid | refresh-paid | lock stove_baozi#0 | lock stove_baozi#1 :: wok=0 rain=0 refresh=3
+- S1 seed=2026 outcome=victory failWave=- gold=1966 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | refresh-free | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy stove_baozi#1->2 | buy proc_fryer#0@(2,4) | refresh-free | merge-buy proc_cumin#0->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy stove_baozi#2@(3,5) | buy proc_flame#1@(2,3) | refresh-free | buy stove_xiaolong#2@(2,5) | buy belt_turbo#0@(2,2) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#2@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | refresh-free | merge-buy stove_baozi#0->2 | buy proc_cumin#1@(2,1) | buy proc_cumin#3@(4,4) | refresh-paid | merge-buy proc_cumin#2->2 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#2->2 | repair dir stove_xiaolong@(2,5)->E | repair dir proc_fryer@(2,4)->E | buy proc_spotlight#0@(2,3) | buy srv_runner#1@(2,0) | buy proc_ice#3@(4,3) | refresh-free | buy proc_cumin#2@(4,2) | refresh-paid | lock srv_runner#1 :: wok=0 rain=0 refresh=2
+  - W7 merge-buy srv_runner#1->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_cumin@(2,1)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy stove_bone#3@(4,5) | belt@(4,4)N | buy srv_runner#2@(3,0) | buy proc_ice#0@(4,4) | refresh-free | buy stove_baozi#2@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-paid | buy proc_cumin#3@(4,1) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W8 merge-buy proc_cumin#3->3 | repair belt@(3,2)N | repair dir belt_normal@(5,2)->S | repair dir belt_normal@(5,1)->S | merge-buy belt_turbo#2->2 | repair belt@(3,4)N | buy stove_baozi#1@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy srv_sniper#0@(2,0) | refresh-free | buy proc_cumin#0@(3,4) | buy belt_turbo#2@(3,2) | buy srv_runner#1@(4,0) | refresh-paid | merge-buy srv_runner#3->2 :: wok=0 rain=0 refresh=2
+  - W9 merge-buy proc_ice#1->2 | repair dir stove_bone@(4,5)->W | repair dir belt_normal@(5,4)->N | buy proc_stinky#2@(1,5) | buy proc_stinky#3@(1,4) | refresh-free | merge-buy stove_baozi#0->3 | repair dir stove_xiaolong@(2,5)->N | repair belt@(4,4)N | repair dir stove_bone@(4,5)->N | buy proc_cumin#3@(4,4) | buy stove_baozi#1@(3,5) | buy srv_frisbee#2@(3,0) | refresh-paid | merge-buy proc_cumin#2->2 | repair dir stove_bone@(4,5)->W | buy proc_cumin#3@(1,3) | buy proc_flame#0@(1,2) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 buy proc_spotlight#0@(4,4) | buy srv_frisbee#1@(4,0) | merge-buy srv_frisbee#3->2 | buy proc_ice#2@(1,1) | refresh-free | buy proc_cumin#1@(5,4) | buy belt_turbo#0@(5,3) | buy portal#2@(5,2) | repair dir portal@(4,2)->W | refresh-paid | refresh-paid | lock proc_spotlight#2 | lock belt_turbo#3 | refresh-paid | refresh-paid | lock proc_cumin#1 :: wok=0 rain=0 refresh=5
+  - W11 merge-buy proc_cumin#1->2 | repair dir belt_normal@(6,4)->N | merge-buy proc_spotlight#2->2 | merge-buy belt_turbo#3->2 | repair belt@(5,4)W | repair belt@(5,3)N | repair dir belt_normal@(5,4)->N | buy proc_fryer#0@(5,4) | refresh-free | buy proc_ice#0@(5,3) | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(5,3)N | refresh-paid | buy proc_ice#0@(5,3) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W12 merge-buy proc_fryer#1->2 | repair belt@(2,4)N | buy srv_runner#0@(4,0) | buy srv_runner#2@(5,0) | buy stove_hotpot#3@(5,5) | belt@(5,4)N | refresh-free | merge-buy srv_runner#3->3 | buy proc_cumin#0@(2,4) | buy stove_baozi#2@(6,5) | buy proc_flame#1@(5,4) | refresh-paid | buy srv_runner#0@(4,0) | refresh-paid | merge-buy stove_baozi#0->2 | repair dir stove_bone@(4,5)->N :: wok=0 rain=0 refresh=3
+  - W13 merge-buy proc_flame#2->2 | repair dir stove_hotpot@(5,5)->W | buy srv_catapult#1@(1,0) | buy proc_ice#0@(5,1) | buy proc_mallet#3@(0,5) | refresh-free | buy proc_flame#2@(0,4) | buy srv_frisbee#0@(5,0) | buy srv_frisbee#1@(6,0) | merge-buy srv_frisbee#3->2 | refresh-paid | buy proc_cumin#2@(0,3) | buy stove_baozi#0@(3,5) | buy srv_frisbee#1@(6,0) | refresh-paid | lock proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W14 merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair belt@(1,3)N | merge-buy proc_stinky#3->2 | buy proc_cumin#2@(3,4) | sell belt_normal@(0,2) | repair belt@(0,2)N | refresh-free | buy belt_turbo#1@(2,4) | buy belt_turbo#2@(1,3) | refresh-paid | buy proc_cumin#1@(0,2) | refresh-paid | buy stove_xiaolong#3@(1,5) | buy stove_bone#1@(6,5) | refresh-paid | merge-buy belt_turbo#2->3 | repair belt@(3,2)N | repair belt@(2,4)N | repair belt@(1,3)N | refresh-paid :: wok=0 rain=0 refresh=5
+  - W15 buy proc_stinky#0@(3,2) | buy proc_mallet#1@(2,4) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | merge-buy portal#1->2 | repair belt@(5,2)N | repair dir proc_ice@(5,1)->N | buy proc_flame#3@(3,4) | refresh-paid | merge-buy proc_flame#1->3 | repair belt@(3,4)N | repair belt@(1,2)N | repair belt@(0,4)N | merge-buy proc_mallet#3->2 | buy proc_cumin#0@(3,4) | buy proc_cumin#2@(1,3) | refresh-paid | buy proc_flame#0@(1,2) | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 merge-buy stove_xiaolong#2->2 | merge-buy proc_ice#3->3 | repair belt@(4,3)N | repair belt@(4,2)N | repair belt@(5,3)N | repair belt@(5,1)N | buy splitter#0@(5,3) | repair dir belt_normal@(6,3)->N | sell belt_normal@(0,1) | repair dir proc_flame@(3,1)->N | repair dir proc_cumin@(2,1)->N | repair dir proc_ice@(1,1)->N | repair belt@(0,1)N | refresh-free | buy belt_turbo#3@(5,2) | refresh-paid | merge-buy proc_cumin#3->2 | repair belt@(3,4)N | buy proc_fryer#1@(3,4) | buy stove_xiaolong#0@(2,5) | buy belt_turbo#2@(5,1) | refresh-paid | merge-buy stove_bone#3->2 | move stove stove_baozi (4,5)->(4,5) | belt@(4,4)N :: wok=0 rain=0 refresh=3
+  - W17 buy proc_fryer#2@(0,4) | buy stove_baozi#1@(6,5) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy portal#1@(0,1) | repair portal#143 role/dir | buy portal#3@(6,4) | refresh-paid | buy proc_flame#3@(6,3) | buy proc_ice#0@(6,2) | buy splitter#1@(6,1) | buy proc_mallet#2@(4,4) | refresh-paid | merge-buy stove_baozi#2->2 | merge-buy splitter#1->2 | repair belt@(5,3)N | buy stove_baozi#3@(6,5) | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(5,2)N | buy proc_stinky#0@(5,3) | refresh-paid | refresh-paid | lock proc_fryer#1 :: wok=0 rain=0 refresh=6
+  - W18 merge-buy proc_fryer#1->2 | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | sell belt_normal@(4,3) | repair belt@(4,3)N | refresh-free | refresh-paid | buy belt_turbo#2@(5,2) | refresh-paid | refresh-paid | refresh-paid | buy proc_ice#2@(4,3) | buy proc_mallet#3@(4,2) | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(6,3)N | merge-buy proc_ice#3->2 | repair belt@(4,3)N :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_mallet#2->2 | repair belt@(4,4)N | buy proc_cumin#3@(6,3) | buy proc_flame#1@(4,4) | buy proc_ice#0@(4,3) | refresh-free | sell proc_cumin@(3,4) | buy proc_fryer#1@(3,4) | repair dir proc_fryer@(3,4)->N | refresh-paid | refresh-paid | merge-buy portal#2->3 | repair belt@(5,4)N | repair dir stove_hotpot@(5,5)->N | repair belt@(0,1)N | repair belt@(6,4)N | buy splitter#0@(5,4) | buy splitter#3@(0,1) | refresh-paid | merge-buy proc_stinky#2->2 | buy proc_cumin#1@(6,4) | buy proc_fryer#0@(5,3) | refresh-paid | merge-buy proc_cumin#3->3 | repair belt@(1,3)N | repair belt@(6,4)N | repair belt@(6,3)N | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(3,4)N | repair belt@(0,4)N | merge-buy splitter#0->2 | repair belt@(5,4)N | repair belt@(5,3)N | buy proc_cumin#3@(3,4) :: wok=0 rain=0 refresh=6
+  - W20 buy proc_fryer#3@(1,3) | buy proc_flame#2@(5,4) | refresh-free | buy proc_mallet#3@(5,3) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-paid | buy proc_fryer#2@(0,4) | buy proc_stinky#0@(6,4) | refresh-paid | buy proc_cumin#2@(6,3) | refresh-paid | merge-buy proc_cumin#3->2 | repair belt@(3,4)N | merge-buy proc_flame#0->2 | repair belt@(4,4)N | buy splitter#1@(3,4) | buy proc_stinky#2@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#0->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(6,4)N | buy portal#2@(1,4) :: wok=0 rain=0 refresh=9
+  - W21 buy belt_turbo#2@(6,4) | buy proc_mallet#0@(4,4) | refresh-free | refresh-paid | sell belt_turbo@(5,2) | repair belt@(5,2)N | refresh-paid | buy proc_cumin#0@(5,2) | refresh-paid | refresh-paid | merge-buy proc_mallet#0->3 | repair belt@(2,4)N | repair belt@(4,4)N | repair belt@(4,2)N | buy proc_stinky#2@(2,4) | refresh-paid | buy proc_flame#1@(4,4) | buy proc_flame#3@(4,2) | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(4,4)N | repair belt@(4,2)N | repair belt@(5,4)N | buy proc_mallet#2@(5,4) | refresh-paid | buy proc_stinky#0@(4,4) | buy proc_mallet#2@(4,2) | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 sell proc_cumin@(5,2) | buy portal#3@(5,2) | repair portal#244 role/dir | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | merge-buy proc_mallet#0->2 | repair belt@(4,2)N | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(4,4)N | buy proc_mallet#1@(4,4) | buy proc_cat#0@(4,2) | refresh-paid | sell proc_ice@(4,3) | buy proc_cumin#1@(4,3) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#2->2 | repair belt@(0,4)N | buy proc_cat#3@(0,4) | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(4,2)N | refresh-paid | buy proc_cat#0@(4,2) | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | sell proc_cumin@(4,3) | buy proc_spotlight#2@(4,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 sell belt_turbo@(6,4) | buy proc_cumin#2@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | sell proc_cumin@(6,4) | buy proc_mallet#2@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_mallet#2->2 | repair belt@(4,4)N | buy proc_fryer#3@(4,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S2 seed=20261226 outcome=victory failWave=- gold=1268 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair belt@(3,3)N | refresh-free | lock proc_cumin#2 | lock proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy proc_cumin#2->2 | repair dir stove_baozi@(2,5)->N | buy proc_cumin#3@(3,4) | buy srv_frisbee#0@(2,0) | refresh-free | buy proc_cumin#1@(3,3) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy proc_ice#0@(2,4) | refresh-free | merge-buy proc_cumin#3->2 | buy proc_flame#0@(2,3) | buy stove_baozi#2@(3,5) | belt@(3,4)N | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_stinky#0@(3,4) | buy proc_stinky#3@(2,2) | buy proc_cumin#1@(2,1) | buy proc_cumin#2@(4,5) | repair dir proc_cumin@(4,5)->W | refresh-free | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N :: wok=0 rain=0 refresh=1
+  - W6 merge-buy proc_flame#2->2 | repair belt@(2,3)N | buy proc_cumin#0@(3,3) | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy stove_xiaolong#1@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#2 :: wok=0 rain=0 refresh=1
+  - W7 merge-buy stove_baozi#0->2 | buy stove_hotpot#3@(4,5) | buy proc_cumin#1@(3,2) | buy stove_baozi#2@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-free | buy stove_baozi#3@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | belt@(0,1)N | repair dir stove_baozi@(0,5)->E | repair dir belt_normal@(0,4)->E | repair dir belt_normal@(0,3)->E | repair dir belt_normal@(0,2)->E | repair dir belt_normal@(0,1)->E | buy proc_mallet#1@(2,3) | refresh-paid | merge-buy proc_cumin#3->2 | repair dir belt_normal@(4,3)->N | repair dir belt_normal@(4,4)->N | lock stove_baozi#1 :: wok=0 rain=0 refresh=2
+  - W8 repair belt@(3,3)N | merge-buy stove_baozi#1->3 | repair dir stove_xiaolong@(1,5)->N | buy stove_baozi#2@(3,5) | buy srv_frisbee#0@(4,0) | buy srv_runner#3@(1,0) | refresh-free | merge-buy srv_frisbee#2->2 | buy stove_xiaolong#0@(2,5) | merge-buy stove_xiaolong#3->2 | refresh-paid | buy stove_baozi#2@(2,5) | refresh-paid | merge-buy srv_runner#3->2 | repair dir belt_normal@(1,1)->N | repair dir proc_cumin@(2,1)->W | repair dir proc_flame@(3,1)->W :: wok=0 rain=0 refresh=3
+  - W9 buy proc_cumin#2@(3,3) | buy belt_turbo#0@(4,4) | buy proc_fryer#1@(4,3) | buy splitter#3@(4,2) | repair dir stove_hotpot@(4,5)->W | repair dir belt_turbo@(4,4)->W | repair dir proc_fryer@(4,3)->W | refresh-free | merge-buy stove_baozi#2->2 | repair dir stove_hotpot@(4,5)->N | buy stove_baozi#3@(3,5) | buy belt_turbo#0@(4,1) | buy srv_frisbee#1@(3,0) | refresh-paid | merge-buy belt_turbo#0->2 | repair dir stove_hotpot@(4,5)->W | repair dir belt_normal@(5,4)->N | buy srv_runner#2@(2,0) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 merge-buy proc_stinky#2->2 | repair belt@(3,4)N | buy proc_cumin#3@(3,4) | buy stove_baozi#0@(5,5) | buy proc_spotlight#1@(4,4) | refresh-free | merge-buy stove_baozi#2->2 | buy proc_ice#0@(1,4) | buy proc_stinky#1@(1,3) | refresh-paid | buy stove_baozi#1@(5,5) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W11 buy proc_flame#1@(1,2) | buy stove_hotpot#3@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_hotpot@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy portal#0@(1,1) | repair dir proc_flame@(3,1)->N | repair dir proc_cumin@(2,1)->N | repair dir belt_normal@(0,1)->N | refresh-free | merge-buy stove_hotpot#2->2 | merge-buy proc_cumin#1->2 | repair belt@(3,4)N | buy proc_flame#3@(3,4) | refresh-paid | lock proc_ice#2 | refresh-paid | lock proc_flame#0 | lock proc_flame#3 :: wok=0 rain=0 refresh=3
+  - W12 merge-buy proc_flame#0->2 | repair belt@(3,4)N | merge-buy proc_ice#2->2 | repair belt@(2,4)N | buy proc_flame#3@(3,4) | buy stove_xiaolong#1@(6,5) | refresh-free | refresh-paid | refresh-paid | buy proc_flame#1@(2,4) | refresh-paid | buy srv_runner#1@(4,0) | refresh-paid | refresh-paid | merge-buy srv_runner#1->2 :: wok=0 rain=0 refresh=6
+  - W13 buy belt_turbo#1@(5,4) | buy srv_runner#0@(4,0) | refresh-free | buy srv_runner#1@(5,0) | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair dir belt_normal@(0,2)->N | buy proc_ice#1@(3,4) | buy srv_ramen#0@(6,0) | refresh-paid | buy proc_ice#1@(2,4) | buy proc_cumin#0@(5,3) | buy belt_turbo#2@(5,2) | merge-buy belt_turbo#3->2 | repair belt@(5,4)N | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(3,4)N | merge-buy srv_runner#1->3 | repair dir proc_cumin@(2,1)->S :: wok=0 rain=0 refresh=4
+  - W14 buy proc_ice#2@(3,4) | buy proc_ice#3@(5,4) | buy srv_catapult#1@(2,0) | refresh-free | merge-buy proc_ice#3->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair belt@(5,4)N | buy srv_catapult#1@(4,0) | refresh-paid | merge-buy portal#1->2 | repair belt@(1,1)N | refresh-paid | buy srv_frisbee#2@(5,0) | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 buy proc_flame#0@(3,4) | buy proc_flame#3@(2,4) | refresh-free | merge-buy srv_frisbee#2->2 | buy proc_ice#1@(1,1) | buy belt_turbo#0@(5,4) | buy srv_frisbee#3@(5,0) | refresh-paid | buy proc_cumin#1@(5,1) | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(5,3)N | refresh-paid | merge-buy srv_catapult#1->2 | buy proc_cumin#3@(3,3) | buy srv_runner#2@(4,0) | refresh-paid | buy proc_ice#0@(3,2) | refresh-paid | merge-buy proc_flame#2->2 :: wok=0 rain=0 refresh=5
+  - W16 repair belt@(3,4)N | refresh-free | merge-buy proc_ice#3->2 | repair belt@(3,2)N | buy proc_fryer#0@(3,4) | buy portal#1@(3,2) | repair portal#158 role/dir | repair dir proc_cumin@(2,1)->N | repair dir proc_stinky@(2,2)->N | refresh-paid | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(3,4)N | buy proc_cumin#2@(5,3) | buy proc_mallet#3@(0,4) | refresh-paid | buy belt_turbo#1@(0,3) | buy proc_fryer#0@(0,2) | refresh-paid | refresh-paid | lock belt_turbo#1 :: wok=0 rain=0 refresh=6
+  - W17 merge-buy belt_turbo#1->3 | repair belt@(5,4)N | repair belt@(5,2)N | buy proc_ice#2@(5,4) | sell belt_normal@(0,1) | repair belt@(0,1)N | refresh-free | buy proc_ice#2@(5,2) | refresh-paid | buy splitter#2@(0,1) | merge-buy splitter#3->2 | repair belt@(4,2)N | repair dir proc_fryer@(4,3)->N | refresh-paid | buy proc_fryer#0@(4,2) | merge-buy proc_fryer#3->2 | repair belt@(4,2)N | refresh-paid | buy proc_spotlight#0@(0,3) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(5,4)N | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 merge-buy proc_cumin#1->2 | repair belt@(3,3)N | buy splitter#0@(4,2) | refresh-free | buy splitter#2@(5,4) | repair dir belt_normal@(6,4)->N | merge-buy splitter#3->2 | repair belt@(5,4)N | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-paid | buy proc_flame#0@(5,4) | buy proc_fryer#3@(6,4) | refresh-paid | buy proc_stinky#1@(6,3) | buy splitter#0@(6,2) | refresh-paid | buy proc_ice#0@(6,1) | buy proc_cumin#2@(3,4) | refresh-paid | lock proc_stinky#1 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_stinky#1->2 | repair belt@(6,3)N | buy portal#0@(3,3) | refresh-free | buy belt_turbo#2@(6,3) | refresh-paid | merge-buy proc_spotlight#2->2 | repair belt@(4,4)N | repair dir stove_hotpot@(4,5)->N | refresh-paid | merge-buy portal#0->3 | repair belt@(3,3)N | repair belt@(3,2)N | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(2,3)N | refresh-paid | buy proc_fryer#3@(3,3) | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 buy belt_turbo#1@(3,2) | buy proc_spotlight#2@(0,4) | sell belt_normal@(4,4) | repair belt@(4,4)N | refresh-free | buy proc_stinky#2@(2,3) | buy proc_cat#3@(4,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(6,3)N | refresh-paid | buy proc_cat#1@(6,3) | refresh-paid | lock proc_cat#2 | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W21 merge-buy proc_cat#2->2 | repair belt@(6,3)N | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-free | merge-buy proc_fryer#1->3 | repair belt@(3,3)N | repair belt@(4,3)N | repair belt@(6,4)N | buy proc_stinky#0@(3,3) | refresh-paid | refresh-paid | buy proc_cumin#0@(4,3) | refresh-paid | buy proc_ice#1@(6,4) | buy splitter#0@(6,3) | merge-buy splitter#3->3 | repair belt@(4,2)N | repair belt@(6,3)N | repair belt@(6,2)N | refresh-paid | merge-buy proc_ice#1->3 | repair belt@(5,2)N | repair belt@(6,4)N | repair belt@(6,1)N | refresh-paid | refresh-paid | buy portal#1@(4,2) | buy portal#3@(5,2) | repair portal#235 role/dir | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 merge-buy proc_stinky#2->3 | repair belt@(3,3)N | repair belt@(2,3)N | buy proc_spotlight#0@(1,3) | buy proc_fryer#1@(3,3) | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(4,3)N | buy proc_stinky#0@(2,3) | buy belt_turbo#3@(6,4) | refresh-paid | buy belt_turbo#1@(6,3) | buy proc_cat#0@(6,2) | refresh-paid | merge-buy proc_spotlight#0->2 | merge-buy portal#3->2 :: wok=0 rain=0 refresh=3
+  - W23 repair belt@(5,2)N | refresh-free | buy proc_cumin#1@(5,2) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(6,4)N | buy proc_flame#3@(6,4) | buy proc_cumin#0@(6,1) | refresh-paid | merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(5,3)N | repair belt@(5,2)N | buy proc_stinky#0@(3,4) | buy proc_fryer#3@(5,3) | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(6,4)N | buy portal#3@(5,2) | repair belt@(4,2)N | refresh-paid | buy proc_spotlight#1@(0,4) | buy portal#2@(4,3) | repair portal#273 role/dir | refresh-paid | refresh-paid | buy proc_flame#2@(4,2) | refresh-paid | refresh-paid | lock portal#1 :: wok=0 rain=0 refresh=9
+  - W24 buy belt_turbo#0@(6,4) | sell proc_flame@(4,2) | buy proc_spotlight#2@(4,2) | refresh-free | merge-buy proc_stinky#2->2 | repair belt@(3,4)N | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(5,3)N | buy proc_flame#3@(3,4) | buy proc_stinky#2@(5,3) | refresh-paid | refresh-paid | merge-buy proc_spotlight#3->3 | refresh-paid | buy belt_turbo#0@(1,3) | refresh-paid | merge-buy portal#2->2 | repair belt@(4,3)N | repair portal#269 role/dir | buy proc_stinky#3@(4,3) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 merge-buy proc_stinky#0->2 | repair belt@(4,3)N | repair belt@(5,3)N | buy proc_stinky#1@(4,3) | refresh-free | buy proc_ice#2@(5,3) | refresh-paid | sell belt_turbo@(6,4) | buy proc_stinky#1@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(4,3)N | repair belt@(6,4)N | buy proc_cumin#0@(6,4) :: wok=0 rain=0 refresh=9
+  - W26 buy proc_flame#3@(4,3) | buy proc_stinky#0@(0,4) | sell proc_cumin@(6,4) | buy proc_spotlight#1@(6,4) | refresh-free | merge-buy proc_flame#1->3 | repair belt@(3,4)N | repair belt@(4,3)N | repair belt@(5,4)N | refresh-paid | buy proc_fryer#3@(3,4) | refresh-paid | buy belt_turbo#2@(4,3) | buy proc_mallet#1@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 sell belt_turbo@(1,3) | buy proc_ice#1@(1,3) | refresh-free | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(5,3)N | buy proc_stinky#0@(5,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 sell belt_turbo@(4,3) | buy proc_spotlight#2@(4,3) | refresh-free | refresh-paid | merge-buy proc_spotlight#3->2 | repair belt@(6,4)N | buy proc_ice#1@(6,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(5,3)N | buy belt_turbo#1@(5,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 sell proc_ice@(6,4) | repair belt@(6,4)N | refresh-free | buy proc_ice#3@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 sell belt_turbo@(5,3) | buy proc_spotlight#2@(5,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S2 seed=1 outcome=victory failWave=- gold=2931 hp=140
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#0@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#1->2 | repair dir stove_baozi@(2,3)->N | buy stove_baozi#3@(3,3) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,4) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-free | lock proc_cumin#2 :: wok=0 rain=0 refresh=1
+  - W4 merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(4,5) | refresh-free | refresh-paid | buy proc_ice#1@(3,4) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E :: wok=0 rain=0 refresh=2
+  - W5 merge-buy stove_baozi#1->3 | repair dir stove_baozi@(1,5)->N | buy stove_hotpot#3@(3,5) | buy proc_cumin#0@(3,3) | refresh-free | buy stove_baozi#0@(2,5) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy proc_cumin#3@(2,4) | buy stove_baozi#1@(4,5) | buy srv_frisbee#0@(2,0) | buy srv_runner#2@(4,0) | refresh-free | merge-buy stove_baozi#1->2 | merge-buy srv_runner#0->2 | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | refresh-paid | merge-buy proc_cumin#0->2 | repair dir belt_normal@(4,3)->N | repair dir belt_normal@(4,4)->N | repair dir belt_normal@(1,4)->N :: wok=0 rain=0 refresh=2
+  - W7 repair belt@(3,3)N | repair belt@(2,4)N | buy proc_cumin#0@(3,3) | buy stove_baozi#3@(4,5) | buy srv_runner#2@(3,0) | buy stove_xiaolong#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-free | buy belt_turbo#0@(2,4) | buy proc_spotlight#1@(0,5) | repair belt@(0,4)N | repair belt@(0,3)N | repair belt@(0,2)N | buy stove_xiaolong#2@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | merge-buy stove_xiaolong#3->2 :: wok=0 rain=0 refresh=1
+  - W8 buy proc_flame#0@(2,3) | buy stove_baozi#3@(6,5) | buy belt_turbo#1@(2,2) | buy srv_catapult#2@(4,0) | refresh-free | merge-buy proc_flame#0->2 | repair belt@(2,3)N | buy proc_flame#2@(2,3) | buy srv_runner#1@(1,0) | refresh-paid | merge-buy stove_baozi#0->2 | merge-buy belt_turbo#2->2 | repair belt@(2,4)N | buy belt_turbo#3@(2,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 merge-buy srv_runner#1->2 | buy stove_baozi#3@(6,5) | buy srv_frisbee#0@(3,0) | buy srv_runner#2@(5,0) | refresh-free | buy proc_ice#3@(2,1) | buy proc_cumin#1@(4,4) | buy belt_turbo#2@(4,3) | buy srv_runner#0@(6,0) | refresh-paid | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(4,4)N | merge-buy belt_turbo#3->2 | repair belt@(2,4)N | buy portal#1@(3,3) | refresh-paid | merge-buy srv_frisbee#1->2 | repair dir stove_hotpot@(3,5)->W | repair dir proc_ice@(3,4)->W | buy belt_turbo#0@(3,2) :: wok=0 rain=0 refresh=3
+  - W10 merge-buy srv_runner#2->3 | buy proc_cumin#0@(2,4) | buy belt_turbo#3@(4,4) | buy srv_sniper#1@(3,0) | refresh-free | buy srv_frisbee#2@(1,0) | buy splitter#3@(4,2) | repair dir belt_normal@(5,3)->N | repair dir belt_normal@(5,4)->N | repair dir stove_xiaolong@(5,5)->N | refresh-paid | merge-buy proc_ice#2->2 | buy proc_flame#0@(4,1) | merge-buy proc_flame#1->2 | repair belt@(3,4)N | repair belt@(2,3)N | repair dir belt_normal@(3,4)->S | buy proc_stinky#3@(3,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W11 buy proc_fryer#0@(2,3) | buy splitter#2@(1,4) | merge-buy splitter#3->2 | repair belt@(1,4)N | refresh-free | merge-buy belt_turbo#0->3 | repair belt@(3,2)N | repair belt@(4,4)N | repair belt@(4,3)N | buy proc_cumin#1@(3,2) | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(2,4)N | merge-buy portal#3->2 | buy proc_mallet#2@(2,4) | refresh-paid | buy proc_flame#0@(1,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=5
+  - W12 buy belt_turbo#1@(1,3) | buy srv_frisbee#3@(5,0) | buy splitter#0@(1,2) | buy proc_mallet#2@(1,1) | refresh-free | buy proc_fryer#2@(5,4) | buy srv_runner#3@(6,0) | refresh-paid | merge-buy srv_frisbee#0->2 | buy proc_cumin#3@(5,3) | buy srv_runner#1@(5,0) | merge-buy srv_runner#2->2 | refresh-paid | buy proc_flame#2@(5,2) | buy proc_cumin#0@(5,1) | buy srv_runner#3@(6,0) | refresh-paid | refresh-paid | lock proc_cumin#0 | lock proc_cumin#2 | lock proc_mallet#1 :: wok=0 rain=0 refresh=5
+  - W13 merge-buy proc_cumin#0->2 | repair belt@(5,3)N | merge-buy proc_mallet#1->2 | repair belt@(3,3)N | repair dir proc_stinky@(3,4)->N | repair dir stove_hotpot@(3,5)->N | repair belt@(2,4)N | buy proc_cumin#2@(3,3) | buy belt_turbo#3@(2,4) | refresh-free | buy proc_ice#3@(5,3) | refresh-paid | buy portal#3@(0,4) | refresh-paid | buy portal#3@(0,3) | repair portal#142 role/dir | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(1,4)N | repair belt@(5,2)N | repair dir proc_cumin@(5,1)->N :: wok=0 rain=0 refresh=6
+  - W14 merge-buy portal#0->3 | repair belt@(0,4)N | repair belt@(0,3)N | buy proc_flame#1@(1,4) | buy proc_stinky#2@(5,2) | merge-buy proc_stinky#3->2 | repair belt@(3,4)N | refresh-free | buy proc_mallet#1@(3,4) | buy proc_mallet#3@(0,4) | refresh-paid | buy proc_flame#1@(0,3) | buy proc_stinky#0@(0,2) | buy portal#2@(6,4) | repair portal#149 role/dir | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(1,4)N | merge-buy belt_turbo#1->2 | repair belt@(2,4)N :: wok=0 rain=0 refresh=3
+  - W15 merge-buy proc_fryer#1->2 | repair belt@(5,4)N | sell belt_normal@(6,3) | refresh-free | buy portal#1@(2,4) | refresh-paid | buy belt_turbo#0@(1,4) | buy belt_turbo#3@(5,4) | buy proc_cat#2@(6,2) | refresh-paid | merge-buy portal#1->2 | repair belt@(2,4)N | buy proc_ice#3@(2,4) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(2,4)N | buy proc_cumin#0@(2,4) | refresh-paid | refresh-paid | merge-buy proc_mallet#0->2 :: wok=0 rain=0 refresh=6
+  - W16 repair belt@(3,4)N | repair belt@(0,4)N | buy proc_flame#3@(3,4) | buy proc_ice#0@(0,4) | sell belt_normal@(6,1) | refresh-free | buy proc_fryer#1@(4,4) | buy proc_fryer#3@(4,3) | buy proc_cat#2@(6,1) | refresh-paid | refresh-paid | merge-buy proc_cumin#3->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(2,4)N | refresh-paid | buy proc_ice#2@(3,3) | buy proc_cumin#0@(3,2) | buy proc_cumin#3@(2,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W17 sell proc_cumin@(3,2) | buy proc_flame#0@(3,2) | merge-buy proc_flame#3->2 | repair belt@(3,4)N | refresh-free | merge-buy proc_fryer#3->2 | repair belt@(4,4)N | buy proc_flame#2@(3,4) | buy proc_mallet#0@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#3->3 | repair belt@(3,3)N | repair belt@(5,3)N | repair belt@(0,4)N | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(5,4)N | buy proc_cumin#2@(3,3) | merge-buy proc_cumin#3->2 | repair belt@(2,4)N :: wok=0 rain=0 refresh=6
+  - W18 buy proc_stinky#1@(2,4) | merge-buy proc_stinky#3->2 | repair belt@(2,4)N | refresh-free | buy proc_ice#3@(2,4) | buy proc_stinky#1@(5,4) | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-paid | buy proc_flame#0@(5,3) | buy proc_stinky#2@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_flame#3->3 | repair belt@(3,4)N | repair belt@(5,3)N | repair belt@(0,3)N | merge-buy proc_stinky#2->3 | repair belt@(5,4)N | repair belt@(5,2)N | repair belt@(0,4)N | buy belt_turbo#0@(3,4) | refresh-free | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-paid | buy proc_stinky#3@(5,4) | refresh-paid | buy proc_cumin#3@(5,3) | buy proc_mallet#0@(5,2) | refresh-paid | buy proc_flame#0@(0,4) | buy proc_cumin#2@(0,3) | refresh-paid | merge-buy proc_mallet#0->3 | repair belt@(4,4)N | repair belt@(5,2)N | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(5,3)N | merge-buy proc_cat#3->2 | buy proc_flame#0@(5,3) :: wok=0 rain=0 refresh=6
+  - W20 buy proc_cumin#0@(5,2) | buy portal#3@(4,4) | repair dir proc_fryer@(4,3)->S | repair belt@(6,4)N | repair belt@(6,3)N | repair belt@(6,2)N | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy proc_stinky#0@(6,4) | merge-buy proc_stinky#2->2 | repair belt@(6,4)N | refresh-paid | buy proc_ice#2@(6,4) | buy proc_mallet#3@(6,3) | refresh-paid | merge-buy proc_ice#1->2 | repair belt@(6,4)N | buy proc_cumin#2@(6,4) | buy proc_cat#3@(6,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(0,4)N | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(0,3)N | repair belt@(6,4)N | refresh-paid | buy proc_fryer#2@(3,3) :: wok=0 rain=0 refresh=9
+  - W21 buy proc_stinky#2@(0,4) | sell belt_normal@(0,3) | buy proc_spotlight#1@(0,3) | merge-buy proc_spotlight#3->2 | refresh-free | buy proc_ice#0@(6,4) | buy stove_hotpot#1@(0,5) | merge-buy stove_hotpot#2->2 | refresh-paid | buy splitter#3@(0,5) | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#2->2 | buy stove_hotpot#0@(0,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 refresh-free | sell belt_turbo@(3,4) | buy belt_turbo#1@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | sell proc_ice@(6,4) | buy proc_cat#1@(6,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 merge-buy proc_cat#3->2 | repair belt@(6,4)N | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy proc_cat#2@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | sell belt_turbo@(3,4) | buy proc_ice#2@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_ice@(3,4) | buy proc_spotlight#0@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S2 seed=42 outcome=victory failWave=- gold=1472 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | merge-buy proc_cumin#1->2 | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | repair dir stove_baozi@(2,5)->N | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,4) | buy stove_baozi#1@(3,5) | refresh-free | refresh-paid | buy proc_cumin#3@(2,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | buy stove_baozi#2@(2,5) | merge-buy stove_baozi#3->2 | refresh-paid | merge-buy proc_cumin#0->2 | move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy proc_cumin#1@(3,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#0@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy srv_frisbee#2@(2,0) | refresh-free | buy proc_cumin#1@(3,3) | merge-buy proc_cumin#3->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair dir belt_normal@(1,4)->N | repair dir stove_baozi@(1,5)->N :: wok=0 rain=0 refresh=1
+  - W6 repair belt@(2,4)N | merge-buy stove_baozi#1->3 | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(3,3) | buy belt_turbo#0@(2,4) | refresh-free | buy proc_stinky#1@(2,3) | refresh-paid | merge-buy proc_cumin#3->2 | repair dir belt_normal@(4,4)->N :: wok=0 rain=0 refresh=2
+  - W7 buy proc_ice#2@(2,2) | buy proc_cumin#1@(2,1) | buy stove_baozi#0@(3,5) | belt@(3,4)N | buy stove_xiaolong#3@(2,5) | refresh-free | buy proc_flame#0@(3,4) | merge-buy proc_flame#2->2 | repair belt@(3,4)N | buy proc_cumin#1@(3,4) | buy stove_baozi#3@(4,5) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(3,4)N | merge-buy stove_baozi#3->2 :: wok=0 rain=0 refresh=2
+  - W8 buy proc_cumin#2@(3,4) | buy belt_turbo#0@(4,4) | buy srv_catapult#1@(4,0) | buy srv_catapult#3@(1,0) | refresh-free | buy proc_flame#0@(4,3) | buy proc_ice#2@(4,2) | merge-buy proc_ice#3->2 | refresh-paid | lock belt_turbo#2 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 merge-buy belt_turbo#2->2 | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,2)N | buy stove_xiaolong#0@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy proc_mallet#3@(4,4) | refresh-free | merge-buy srv_catapult#0->2 | buy stove_baozi#1@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | belt@(0,1)N | buy belt_turbo#3@(4,2) | refresh-paid | refresh-paid | lock stove_xiaolong#0 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy stove_xiaolong#0->2 | buy srv_runner#3@(4,0) | buy stove_xiaolong#1@(5,5) | buy proc_mallet#2@(4,1) | refresh-free | merge-buy stove_baozi#1->2 | buy proc_flame#3@(1,4) | buy proc_cat#2@(1,3) | refresh-paid | merge-buy proc_flame#1->2 | repair dir stove_baozi@(1,5)->W :: wok=0 rain=0 refresh=2
+  - W11 buy proc_ice#0@(1,2) | buy srv_frisbee#2@(1,0) | buy stove_xiaolong#3@(4,5) | buy portal#1@(1,1) | repair dir portal@(6,1)->W | refresh-free | merge-buy proc_mallet#3->2 | repair belt@(4,4)N | buy proc_flame#0@(4,4) | buy proc_flame#1@(5,4) | buy stove_bone#2@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | repair dir stove_bone@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W :: wok=0 rain=0 refresh=1
+  - W12 merge-buy srv_frisbee#2->2 | merge-buy srv_runner#0->2 | repair dir proc_cumin@(2,1)->N | repair dir proc_flame@(3,1)->W | merge-buy portal#1->2 | buy belt_turbo#3@(5,3) | refresh-free | merge-buy proc_flame#1->3 | repair belt@(3,1)N | repair dir belt_normal@(3,1)->W | repair dir stove_xiaolong@(4,5)->W | repair dir stove_xiaolong@(5,5)->W | repair dir belt_turbo@(5,3)->N | repair dir belt_normal@(6,4)->N | buy proc_cumin#3@(3,1) | buy srv_frisbee#2@(3,0) | buy proc_mallet#0@(5,2) | refresh-paid | lock proc_cumin#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair belt@(3,1)N | merge-buy belt_turbo#3->2 | repair dir belt_normal@(6,4)->S | repair dir belt_normal@(6,3)->N | buy proc_flame#2@(3,4) | buy srv_runner#1@(4,0) | refresh-free | buy belt_turbo#3@(3,3) | buy srv_runner#1@(5,0) | buy splitter#2@(3,1) | repair dir proc_mallet@(4,1)->N | refresh-paid | merge-buy stove_xiaolong#1->2 | repair belt@(5,5)W | buy srv_frisbee#2@(6,0) | buy proc_mallet#3@(5,5) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=5
+  - W14 buy proc_flame#0@(5,1) | buy proc_ice#2@(0,4) | buy belt_turbo#1@(0,3) | refresh-free | merge-buy proc_flame#1->2 | repair belt@(3,4)N | merge-buy srv_frisbee#3->2 | merge-buy proc_mallet#2->2 | repair belt@(5,5)W | buy proc_cumin#0@(3,4) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(0,4)N | buy proc_cumin#0@(5,5) | refresh-paid | buy proc_flame#0@(0,4) | refresh-paid | lock proc_cumin#0 | lock srv_runner#3 | refresh-paid | lock srv_runner#1 :: wok=0 rain=0 refresh=5
+  - W15 merge-buy proc_cumin#0->2 | repair belt@(5,5)W | merge-buy srv_runner#1->2 | buy srv_runner#3@(5,0) | refresh-free | buy proc_mallet#2@(5,5) | refresh-paid | refresh-paid | buy proc_spotlight#2@(4,4) | repair belt@(4,3)N | refresh-paid | buy proc_fryer#2@(4,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W16 sell belt_normal@(0,2) | repair belt@(0,2)N | refresh-free | buy proc_ice#3@(0,2) | buy proc_spotlight#0@(5,4) | repair belt@(5,3)N | buy proc_fryer#1@(5,3) | buy proc_mallet#2@(0,1) | refresh-paid | merge-buy proc_spotlight#0->2 | merge-buy proc_fryer#1->2 | buy proc_flame#2@(6,4) | buy proc_cat#3@(6,3) | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(0,4)N :: wok=0 rain=0 refresh=3
+  - W17 merge-buy proc_mallet#1->3 | repair belt@(4,1)N | repair belt@(5,2)N | repair belt@(6,4)N | repair dir stove_bone@(6,5)->N | buy proc_flame#2@(4,1) | buy proc_cumin#0@(5,2) | buy proc_fryer#3@(0,4) | refresh-free | buy proc_stinky#1@(6,4) | buy stove_xiaolong#3@(5,5) | belt@(5,4)N | buy splitter#0@(5,4) | refresh-paid | merge-buy proc_stinky#1->2 | repair dir stove_bone@(6,5)->W | refresh-paid | buy proc_ice#1@(6,2) | buy proc_mallet#2@(4,4) | buy portal#0@(6,4) | repair portal#107 role/dir | refresh-paid | merge-buy belt_turbo#3->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(0,3)N :: wok=0 rain=0 refresh=4
+  - W18 merge-buy proc_cat#0->2 | buy srv_frisbee#1@(6,0) | sell belt_normal@(3,3) | repair belt@(3,3)N | refresh-free | merge-buy splitter#3->2 | repair belt@(5,4)N | buy proc_stinky#1@(3,3) | buy proc_spotlight#2@(6,3) | refresh-paid | buy proc_flame#0@(2,4) | buy proc_cumin#2@(5,4) | buy portal#3@(0,3) | refresh-paid | merge-buy proc_flame#2->3 | repair belt@(2,4)N | repair belt@(5,3)N | repair belt@(5,1)N | lock portal#3 | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(5,4)N :: wok=0 rain=0 refresh=4
+  - W19 merge-buy portal#3->3 | repair belt@(1,4)N | repair dir stove_baozi@(1,5)->N | repair belt@(0,3)N | buy belt_turbo#2@(2,4) | buy proc_fryer#1@(1,4) | refresh-free | merge-buy proc_fryer#2->2 | repair belt@(1,4)N | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-paid | buy proc_cumin#0@(1,4) | refresh-paid | buy proc_stinky#2@(5,4) | buy proc_spotlight#1@(6,4) | buy proc_fryer#0@(5,3) | refresh-paid | merge-buy proc_ice#1->3 | repair belt@(2,2)N | repair belt@(6,2)N | buy proc_fryer#0@(2,2) | refresh-paid | buy splitter#1@(5,1) | refresh-paid | lock proc_spotlight#0 | buy proc_ice#2@(0,3) :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_spotlight#0->2 | buy proc_ice#3@(6,2) | refresh-free | merge-buy proc_fryer#1->3 | repair dir proc_mallet@(4,4)->S | repair belt@(5,3)N | repair belt@(0,4)N | buy proc_flame#2@(5,3) | sell belt_normal@(0,4) | repair belt@(0,4)N | refresh-paid | buy proc_cumin#1@(0,4) | buy proc_cat#2@(4,3) | refresh-paid | buy proc_flame#3@(6,4) | buy proc_cat#2@(6,3) | repair dir proc_cat@(6,3)->S | repair dir proc_ice@(6,2)->S | refresh-paid | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(0,3)N | buy proc_fryer#1@(0,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W21 merge-buy proc_cumin#3->3 | repair belt@(3,4)N | repair belt@(1,4)N | repair belt@(0,4)N | buy proc_mallet#0@(3,4) | sell belt_normal@(1,4) | repair belt@(1,4)N | refresh-free | refresh-paid | merge-buy proc_cat#2->2 | buy belt_turbo#1@(1,4) | buy splitter#0@(0,4) | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(2,4)N | repair belt@(1,4)N | repair dir belt_turbo@(6,3)->S | refresh-paid | buy proc_ice#3@(2,4) | refresh-paid | merge-buy proc_stinky#3->2 | repair belt@(5,4)N | refresh-paid | merge-buy splitter#2->2 | repair belt@(0,4)N | buy belt_turbo#0@(1,4) | buy portal#3@(5,4) | refresh-paid | refresh-paid | buy proc_stinky#0@(0,4) | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 merge-buy proc_mallet#1->2 | buy proc_spotlight#0@(4,4) | refresh-free | sell proc_flame@(5,3) | buy proc_stinky#3@(5,3) | refresh-paid | merge-buy proc_stinky#0->3 | repair belt@(3,3)N | repair belt@(5,3)N | repair belt@(0,4)N | refresh-paid | buy portal#1@(3,3) | repair portal#260 role/dir | refresh-paid | refresh-paid | buy proc_ice#2@(5,3) | buy proc_cat#3@(0,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(2,4)N | refresh-paid | buy proc_cumin#0@(2,4) :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | sell proc_cumin@(2,4) | buy proc_spotlight#0@(2,4) | merge-buy proc_spotlight#1->3 | repair belt@(2,4)N | repair belt@(4,4)N | repair dir stove_xiaolong@(4,5)->N | buy proc_spotlight#2@(1,2) | refresh-paid | buy splitter#1@(2,4) | buy proc_cat#3@(4,4) | refresh-paid | merge-buy proc_cat#2->3 | repair belt@(4,4)N | repair belt@(4,3)N | repair belt@(0,4)N | refresh-paid | buy proc_stinky#2@(4,4) | buy splitter#1@(4,3) | merge-buy splitter#3->3 | repair belt@(2,4)N | repair belt@(4,3)N | repair dir proc_ice@(5,3)->S | repair dir proc_cumin@(5,2)->S | refresh-paid | merge-buy portal#0->2 | repair belt@(3,3)N | repair portal#250 role/dir | refresh-paid | buy proc_flame#1@(3,3) | buy proc_cat#0@(2,4) | refresh-paid | buy proc_ice#0@(4,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 merge-buy proc_flame#3->2 | repair belt@(6,4)N | buy proc_stinky#1@(0,4) | buy splitter#2@(6,4) | sell belt_turbo@(1,4) | repair belt@(1,4)N | refresh-free | buy proc_mallet#1@(1,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#1->2 | repair belt@(4,4)N | buy proc_cat#2@(4,4) | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(4,4)N | buy proc_ice#2@(4,4) | refresh-paid | refresh-paid | merge-buy proc_ice#3->3 | repair belt@(4,4)N | repair belt@(5,3)N | repair belt@(6,2)N | buy splitter#0@(4,4) | buy proc_cat#2@(5,3) | refresh-paid | buy portal#1@(6,2) | repair belt@(5,4)N | repair dir splitter@(4,4)->S | repair belt@(5,1)N | repair dir proc_cumin@(5,2)->N :: wok=0 rain=0 refresh=8
+  - W25 buy proc_flame#0@(5,4) | buy proc_stinky#1@(5,1) | refresh-free | merge-buy splitter#3->2 | buy proc_cat#0@(6,4) | refresh-paid | sell proc_flame@(5,4) | buy proc_spotlight#0@(5,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_spotlight#1->2 | repair belt@(5,4)N | buy portal#0@(5,4) | repair portal#320 role/dir | repair dir belt_turbo@(6,3)->N | repair dir proc_cat@(6,4)->N | repair dir stove_bone@(6,5)->N | refresh-paid | refresh-paid | merge-buy proc_cat#2->2 | repair belt@(6,4)N | buy splitter#3@(6,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S2 seed=99 outcome=defeat failWave=30 gold=2193 hp=-11
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_flame#0@(3,5) | repair belt@(3,4)N | buy belt_turbo#2@(3,4) | refresh-free | refresh-paid | lock proc_flame#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 merge-buy proc_flame#0->2 | buy proc_cumin#3@(3,5) | refresh-free | merge-buy proc_cumin#1->2 | buy stove_baozi#3@(3,5) | refresh-paid | refresh-paid | lock stove_baozi#2 :: wok=0 rain=0 refresh=3
+  - W4 merge-buy stove_baozi#0->2 | buy stove_baozi#2@(3,5) | refresh-free | buy proc_cumin#0@(2,5) | repair dir proc_cumin@(2,5)->E | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | merge-buy stove_baozi#1->2 | buy proc_flame#3@(4,4) | buy stove_baozi#2@(4,5) | refresh-paid | buy proc_flame#3@(4,3) | buy proc_cumin#1@(4,2) | refresh-paid | merge-buy proc_cumin#2->2 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#0->2 | repair dir stove_baozi@(4,5)->W | buy proc_flame#3@(4,1) | buy proc_cumin#1@(2,5) | repair dir proc_cumin@(2,5)->E | buy belt_turbo#2@(2,4) | repair dir belt_turbo@(2,4)->E | refresh-free | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->S | repair dir belt_normal@(1,1)->S :: wok=0 rain=0 refresh=1
+  - W7 merge-buy stove_baozi#1->3 | repair dir proc_cumin@(2,5)->N | buy proc_flame#3@(1,4) | buy proc_ice#0@(1,3) | buy proc_cumin#2@(1,2) | refresh-free | merge-buy proc_cumin#0->3 | repair belt@(3,2)N | buy proc_cumin#1@(3,2) | buy stove_baozi#2@(3,5) | buy stove_baozi#3@(2,5) | belt@(2,3)N | belt@(2,2)N | belt@(2,1)N | repair dir belt_normal@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(3,4)N | refresh-paid :: wok=0 rain=0 refresh=3
+  - W8 buy proc_cumin#0@(3,4) | buy srv_frisbee#1@(2,0) | buy srv_runner#2@(4,0) | buy splitter#3@(2,3) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | merge-buy stove_baozi#1->2 | buy proc_ice#0@(3,4) | buy proc_cumin#3@(2,2) | refresh-paid | buy stove_baozi#0@(3,5) | refresh-paid | merge-buy srv_runner#2->2 | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | lock proc_ice#0 :: wok=0 rain=0 refresh=3
+  - W9 merge-buy proc_ice#0->2 | repair belt@(3,4)N | repair belt@(0,2)W | repair dir belt_normal@(1,1)->W | repair dir proc_cumin@(1,2)->N | repair dir belt_normal@(0,2)->N | buy proc_cumin#3@(3,4) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,2)N | buy stove_xiaolong#2@(1,5) | belt@(1,3)N | refresh-free | merge-buy stove_baozi#2->2 | buy belt_turbo#1@(2,1) | buy proc_spotlight#3@(4,5) | refresh-paid | buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-paid | lock proc_cumin#1 | lock proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy proc_cumin#1->2 | repair belt@(3,4)N | buy proc_stinky#0@(3,4) | buy proc_cumin#2@(4,4) | buy proc_mallet#3@(4,2) | refresh-free | buy proc_cumin#3@(1,3) | buy stove_xiaolong#0@(0,5) | belt@(0,4)N | belt@(0,3)N | refresh-paid | buy proc_fryer#3@(1,1) | buy srv_runner#0@(3,0) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W11 buy proc_ice#2@(5,4) | buy belt_turbo#0@(5,3) | buy proc_mallet#1@(5,2) | buy splitter#3@(5,1) | refresh-free | buy proc_ice#0@(0,4) | buy srv_ramen#3@(4,0) | buy srv_runner#1@(1,0) | merge-buy srv_runner#2->2 | refresh-paid | lock proc_cumin#0 | lock belt_turbo#2 :: wok=0 rain=0 refresh=2
+  - W12 merge-buy proc_cumin#0->3 | repair belt@(3,2)N | repair belt@(4,4)N | merge-buy belt_turbo#2->2 | merge-buy proc_mallet#1->2 | buy proc_cumin#3@(3,2) | refresh-free | merge-buy proc_ice#1->2 | repair belt@(5,4)N | repair dir belt_normal@(5,4)->W | buy proc_cumin#3@(4,4) | refresh-paid | buy proc_ice#3@(5,4) | buy proc_spotlight#1@(1,3) | refresh-paid | merge-buy proc_cumin#3->2 :: wok=0 rain=0 refresh=3
+  - W13 repair belt@(4,4)N | merge-buy proc_flame#1->3 | repair belt@(4,3)N | repair belt@(4,1)N | repair belt@(1,4)N | buy proc_ice#3@(4,4) | buy srv_ramen#2@(3,0) | buy proc_mallet#0@(4,3) | refresh-free | merge-buy splitter#2->2 | buy proc_fryer#3@(4,1) | buy srv_runner#1@(5,0) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W14 merge-buy srv_ramen#0->2 | repair dir proc_ice@(4,4)->W | repair dir proc_mallet@(4,3)->W | repair dir proc_mallet@(4,2)->W | repair dir proc_fryer@(4,1)->W | buy stove_baozi#3@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->S | repair dir belt_normal@(6,2)->S | repair dir belt_normal@(6,1)->W | buy srv_frisbee#2@(4,0) | buy portal#1@(0,3) | refresh-free | merge-buy proc_ice#0->3 | repair belt@(4,4)N | repair belt@(5,4)N | repair belt@(5,3)N | repair belt@(0,4)N | repair dir belt_normal@(6,2)->N | repair dir belt_normal@(6,3)->N | repair dir belt_normal@(6,4)->N | repair dir stove_baozi@(6,5)->N | merge-buy stove_baozi#3->3 | refresh-paid | lock proc_fryer#2 | lock proc_fryer#3 | refresh-paid | refresh-paid | lock proc_fryer#0 | lock stove_xiaolong#1 :: wok=0 rain=0 refresh=4
+  - W15 merge-buy proc_fryer#0->2 | merge-buy stove_xiaolong#1->2 | buy proc_fryer#2@(4,4) | buy proc_fryer#3@(0,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W16 merge-buy srv_frisbee#1->2 | repair belt@(3,5)W | repair dir belt_normal@(3,5)->N | repair dir stove_xiaolong@(4,1)->W | buy proc_stinky#3@(3,5) | buy belt_turbo#2@(6,4) | buy srv_sniper#0@(4,0) | refresh-free | merge-buy proc_stinky#3->2 | merge-buy portal#2->2 | repair belt@(5,2)N | repair belt@(0,3)N | buy srv_frisbee#0@(6,0) | refresh-paid | merge-buy proc_spotlight#2->2 | buy stove_baozi#0@(3,5) | buy proc_mallet#3@(0,4) | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(0,4)N :: wok=0 rain=0 refresh=3
+  - W17 merge-buy proc_fryer#3->2 | buy stove_hotpot#0@(2,5) | buy proc_mallet#2@(0,4) | buy portal#1@(0,3) | repair portal#146 role/dir | refresh-free | buy stove_baozi#3@(4,5) | belt@(4,4)N | buy portal#2@(4,4) | refresh-paid | buy proc_flame#1@(6,3) | buy proc_cumin#2@(6,2) | buy proc_fryer#0@(6,1) | refresh-paid | lock portal#0 :: wok=0 rain=0 refresh=3
+  - W18 merge-buy portal#0->3 | repair belt@(4,4)N | repair dir belt_normal@(5,4)->S | repair dir belt_normal@(5,3)->S | repair dir belt_normal@(5,2)->S | repair belt@(0,3)N | buy proc_stinky#2@(4,4) | buy proc_cat#1@(5,4) | buy proc_cat#3@(5,3) | refresh-free | buy stove_xiaolong#2@(1,5) | buy splitter#3@(5,2) | refresh-paid | lock stove_baozi#3 :: wok=0 rain=0 refresh=2
+  - W19 merge-buy stove_baozi#3->2 | buy splitter#0@(0,3) | refresh-free | merge-buy proc_cat#1->2 | buy proc_mallet#0@(1,4) | merge-buy proc_mallet#2->3 | repair belt@(4,3)N | repair belt@(1,4)N | repair belt@(0,4)N | refresh-paid | buy belt_turbo#2@(4,3) | buy proc_fryer#0@(0,4) | buy stove_xiaolong#1@(3,5) | refresh-paid | buy proc_flame#1@(1,4) | refresh-paid | merge-buy splitter#1->2 :: wok=0 rain=0 refresh=4
+  - W20 repair belt@(0,3)N | buy stove_hotpot#0@(4,5) | sell belt_normal@(0,3) | repair belt@(0,3)N | refresh-free | merge-buy stove_hotpot#3->2 | repair dir stove_hotpot@(5,4)->S | merge-buy belt_turbo#0->3 | repair belt@(4,3)N | repair belt@(6,4)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy proc_fryer#1->3 | repair belt@(0,4)N | repair belt@(0,2)N | repair belt@(6,1)N | buy proc_stinky#2@(2,4) | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(1,4)N | buy proc_ice#1@(2,3) | buy proc_cumin#0@(4,3) | refresh-paid | refresh-paid | lock stove_xiaolong#0 :: wok=0 rain=0 refresh=4
+  - W21 merge-buy stove_xiaolong#0->2 | buy proc_spotlight#2@(4,5) | buy proc_spotlight#3@(1,5) | buy portal#1@(0,4) | repair portal#168 role/dir | refresh-free | buy proc_ice#3@(0,3) | buy stove_hotpot#2@(6,5) | buy portal#1@(0,2) | repair portal#211 role/dir | refresh-paid | buy splitter#2@(6,4) | refresh-paid | buy proc_mallet#1@(6,1) | refresh-paid | merge-buy proc_stinky#1->2 :: wok=0 rain=0 refresh=4
+  - W22 repair belt@(4,4)N | merge-buy proc_spotlight#1->2 | buy stove_hotpot#3@(4,5) | buy proc_stinky#0@(4,4) | refresh-free | merge-buy stove_hotpot#0->2 | buy stove_hotpot#1@(6,5) | buy proc_mallet#2@(1,4) | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(1,4)N | sell belt_normal@(1,4) | repair belt@(1,4)N | refresh-paid | buy proc_fryer#2@(1,4) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(4,3)N | merge-buy portal#3->2 | repair portal#168 role/dir | repair belt@(0,2)N | refresh-paid | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(2,3)N :: wok=0 rain=0 refresh=6
+  - W23 refresh-free | buy portal#0@(2,3) | repair portal#238 role/dir | repair belt@(0,4)N | sell belt_normal@(4,3) | repair belt@(4,3)N | refresh-paid | buy belt_turbo#2@(4,3) | buy belt_turbo#3@(0,4) | buy proc_mallet#0@(0,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(0,4)N | buy proc_cat#2@(0,4) :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S2 seed=2026 outcome=defeat failWave=7 gold=58 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_stinky#1@(3,5) | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | refresh-free | refresh-paid | merge-buy proc_cumin#1->2 :: wok=0 rain=0 refresh=2
+  - W3 repair belt@(3,4)N | buy proc_cumin#1@(3,4) | buy stove_baozi#2@(2,5) | belt@(2,4)N | belt@(2,3)N | belt@(2,2)N | belt@(2,1)N | repair dir belt_normal@(2,4)->E | repair dir belt_normal@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | merge-buy stove_baozi#3->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#1@(2,4) | refresh-free | buy proc_cumin#1@(2,3) | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(2,5) | refresh-paid | buy proc_cumin#3@(3,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_cumin#2@(2,2) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy srv_frisbee#3@(2,0) | refresh-free | merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,2)N | refresh-paid | lock stove_baozi#2 | refresh-paid | lock stove_baozi#3 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy stove_baozi#1->2 | buy stove_baozi#2@(4,5) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy srv_runner#0@(4,0) | refresh-free | merge-buy stove_baozi#0->3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W7 merge-buy srv_runner#2->2 | repair belt@(2,5)W | repair belt@(2,3)W | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,5)->N | buy proc_flame#0@(3,4) | buy srv_catapult#3@(3,0) | buy portal#1@(3,2) | refresh-free | buy stove_baozi#2@(4,5) | buy belt_turbo#3@(2,5) | buy srv_frisbee#0@(4,0) | refresh-paid | lock belt_turbo#3 | refresh-paid | lock srv_frisbee#2 :: wok=0 rain=0 refresh=3
+- S3 seed=20261226 outcome=victory failWave=- gold=3521 hp=140
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair dir stove_baozi@(2,3)->N | buy proc_cumin#0@(2,2) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,3)E | repair dir proc_cumin@(2,2)->N :: wok=0 rain=0 refresh=1
+  - W3 repair belt@(3,2)N | repair dir belt_normal@(3,3)->N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#2@(3,3) | buy proc_cumin#3@(3,2) | buy srv_runner#1@(2,0) | refresh-free | merge-buy proc_cumin#1->2 | refresh-paid | lock srv_runner#1 | lock srv_runner#2 :: wok=0 rain=0 refresh=2
+  - W4 merge-buy srv_runner#1->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir belt_normal@(2,1)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy proc_cumin#3@(2,4) | buy srv_runner#2@(3,0) | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 buy stove_baozi#2@(3,5) | belt@(3,4)N | belt@(3,3)N | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy proc_fryer#1@(3,4) | refresh-free | buy proc_cumin#1@(3,3) | lock proc_cumin#2 | refresh-paid | lock proc_cumin#3 :: wok=0 rain=0 refresh=2
+  - W6 merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair dir stove_baozi@(2,5)->E | buy proc_cumin#3@(3,3) | buy srv_runner#1@(2,0) | buy proc_ice#0@(3,2) | refresh-free | merge-buy stove_baozi#0->2 | buy proc_ice#1@(2,3) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W7 merge-buy srv_runner#2->2 | merge-buy proc_ice#1->2 | buy stove_baozi#0@(4,5) | buy proc_stinky#3@(2,1) | refresh-free | buy srv_runner#1@(3,0) | buy stove_xiaolong#0@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy stove_xiaolong#2@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy splitter#3@(4,4) | repair dir stove_baozi@(4,5)->W | refresh-paid | merge-buy stove_xiaolong#3->2 :: wok=0 rain=0 refresh=2
+  - W8 buy srv_runner#1@(2,0) | buy proc_spotlight#3@(2,4) | buy srv_frisbee#0@(4,0) | buy srv_frisbee#2@(5,0) | refresh-free | merge-buy srv_frisbee#0->2 | buy belt_turbo#3@(4,3) | buy srv_frisbee#2@(5,0) | buy proc_mallet#1@(4,2) | refresh-paid | merge-buy srv_runner#1->3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 buy srv_runner#2@(3,0) | buy srv_frisbee#0@(2,0) | buy stove_bone#1@(5,5) | buy proc_stinky#3@(4,1) | refresh-free | merge-buy srv_frisbee#2->2 | buy stove_baozi#1@(6,5) | buy srv_runner#0@(2,0) | merge-buy srv_runner#3->2 | refresh-paid | merge-buy stove_baozi#2->3 | buy proc_cumin#0@(1,5) | merge-buy proc_cumin#3->2 | buy portal#1@(1,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 buy proc_cat#0@(1,3) | buy stove_baozi#3@(3,5) | buy proc_spotlight#2@(4,5) | buy proc_flame#1@(1,2) | refresh-free | merge-buy proc_spotlight#0->2 | merge-buy proc_stinky#1->2 | repair dir belt_normal@(5,1)->S | buy proc_cumin#2@(1,1) | buy proc_ice#3@(5,4) | refresh-paid | refresh-paid | refresh-paid | lock proc_flame#0 :: wok=0 rain=0 refresh=4
+  - W11 merge-buy proc_flame#0->2 | repair belt@(1,2)N | buy srv_runner#3@(3,0) | buy stove_hotpot#2@(4,5) | belt@(4,1)N | buy stove_bone#1@(6,5) | refresh-free | buy proc_cumin#1@(4,1) | buy proc_flame#3@(1,2) | refresh-paid | buy proc_fryer#2@(5,3) | buy proc_ice#3@(5,2) | refresh-paid | merge-buy proc_cumin#3->2 | buy proc_flame#2@(5,1) | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(1,2)N | repair dir belt_normal@(6,1)->S :: wok=0 rain=0 refresh=4
+  - W12 merge-buy proc_ice#0->2 | repair belt@(5,4)N | buy belt_turbo#3@(1,2) | buy proc_stinky#1@(5,4) | buy srv_catapult#2@(5,0) | refresh-free | merge-buy portal#1->2 | buy proc_cumin#0@(0,5) | buy stove_hotpot#3@(1,5) | belt@(1,4)N | buy proc_flame#2@(1,4) | refresh-paid | buy proc_ice#2@(0,4) | refresh-paid | lock stove_bone#2 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=5
+  - W13 merge-buy stove_bone#2->2 | buy srv_runner#0@(6,0) | buy stove_xiaolong#1@(6,5) | buy proc_mallet#3@(0,3) | refresh-free | buy proc_cumin#3@(0,2) | refresh-paid | merge-buy srv_runner#3->2 | buy srv_frisbee#0@(6,0) | buy proc_stinky#1@(0,1) | refresh-paid | buy proc_cat#0@(6,4) | buy proc_ice#1@(6,3) | refresh-paid | buy portal#1@(6,2) | repair portal#118 role/dir | refresh-paid | lock proc_cumin#1 :: wok=0 rain=0 refresh=5
+  - W14 merge-buy proc_cumin#1->3 | repair belt@(3,3)N | repair dir stove_hotpot@(1,5)->N | repair belt@(0,2)N | merge-buy proc_ice#3->3 | buy stove_baozi#0@(0,5) | belt@(0,4)N | merge-buy stove_baozi#2->2 | refresh-free | buy stove_baozi#0@(3,5) | buy proc_ice#2@(3,3) | sell belt_normal@(6,1) | refresh-paid | merge-buy stove_hotpot#3->2 | buy stove_baozi#2@(4,5) | buy stove_bone#0@(1,5) | refresh-paid | merge-buy proc_stinky#3->2 | repair belt@(5,4)N | buy proc_spotlight#2@(5,2) | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 merge-buy proc_fryer#1->2 | repair belt@(3,4)N | buy proc_cumin#0@(3,4) | refresh-free | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(5,4) | buy proc_fryer#2@(0,4) | refresh-paid | buy stove_hotpot#0@(3,5) | buy proc_flame#1@(0,2) | buy stove_xiaolong#3@(4,5) | refresh-paid | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(6,4)N | merge-buy stove_xiaolong#0->2 | buy proc_spotlight#2@(4,5) | refresh-paid | lock proc_cumin#2 :: wok=0 rain=0 refresh=5
+  - W16 merge-buy proc_cumin#0->2 | repair belt@(5,4)N | buy proc_cat#3@(5,4) | buy proc_cumin#2@(6,4) | refresh-free | merge-buy belt_turbo#1->2 | buy proc_fryer#0@(4,3) | refresh-paid | refresh-paid | merge-buy proc_mallet#1->2 | repair belt@(0,3)N | refresh-paid | merge-buy proc_flame#0->3 | repair belt@(1,4)N | repair belt@(0,2)N | refresh-paid | buy splitter#0@(1,4) | refresh-paid | buy proc_ice#1@(0,3) | buy proc_flame#3@(0,2) :: wok=0 rain=0 refresh=6
+  - W17 merge-buy splitter#1->2 | repair belt@(4,4)N | repair belt@(1,4)N | buy proc_cumin#0@(4,4) | refresh-free | merge-buy proc_cumin#1->2 | repair belt@(6,4)N | merge-buy proc_ice#3->2 | repair belt@(3,3)N | refresh-paid | buy proc_ice#0@(3,3) | refresh-paid | buy proc_mallet#2@(1,4) | refresh-paid | merge-buy proc_spotlight#1->2 | buy belt_turbo#0@(6,4) | buy stove_xiaolong#3@(4,5) | refresh-paid | merge-buy proc_fryer#3->2 | repair belt@(0,4)N | refresh-paid | buy proc_ice#2@(0,4) :: wok=0 rain=0 refresh=6
+  - W18 sell proc_flame@(0,2) | buy proc_cat#0@(0,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(0,4)N | refresh-paid | buy proc_cumin#0@(0,4) :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_cat#2->2 | repair belt@(5,4)N | buy proc_cumin#3@(5,4) | sell proc_cumin@(0,4) | buy proc_spotlight#1@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 sell proc_cumin@(5,4) | buy proc_cumin#2@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W21 sell proc_cumin@(5,4) | buy proc_cat#3@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 sell belt_turbo@(6,4) | buy splitter#2@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S3 seed=42 outcome=victory failWave=- gold=1166 hp=140
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | buy proc_cumin#0@(2,2) | merge-buy proc_cumin#1->2 | repair belt@(3,2)N | refresh-free | merge-buy stove_baozi#0->2 | repair dir stove_baozi@(2,3)->N :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,2) | buy proc_cumin#1@(2,4) | refresh-free | merge-buy proc_cumin#1->2 | repair belt@(2,4)N | buy srv_runner#0@(2,0) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 merge-buy srv_runner#0->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir belt_normal@(2,1)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy srv_runner#1@(3,0) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#0@(3,5) | belt@(3,4)N | belt@(3,3)N | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy srv_runner#1@(2,0) | refresh-free | merge-buy srv_runner#2->2 | buy proc_cumin#1@(3,4) | refresh-paid | lock stove_baozi#3 | refresh-paid | lock stove_baozi#0 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy stove_baozi#0->2 | buy stove_baozi#3@(4,5) | buy stove_xiaolong#2@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy srv_catapult#1@(3,0) | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W7 buy stove_baozi#0@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy proc_cumin#1@(3,3) | buy proc_fryer#3@(2,4) | buy srv_frisbee#2@(2,0) | refresh-free | merge-buy stove_baozi#1->3 | repair dir stove_xiaolong@(5,5)->N | merge-buy proc_cumin#3->3 | repair dir proc_cumin@(2,2)->N | repair belt@(3,4)W | repair dir belt_normal@(4,3)->S | repair dir belt_normal@(4,2)->N | buy stove_baozi#2@(3,5) | belt@(3,3)N | belt@(3,2)N | buy stove_xiaolong#0@(4,5) | refresh-paid | lock stove_xiaolong#1 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W8 merge-buy stove_xiaolong#1->2 | buy stove_baozi#2@(5,5) | buy srv_runner#3@(4,0) | buy proc_mallet#0@(3,4) | refresh-free | buy proc_cumin#3@(3,3) | buy stove_hotpot#2@(6,5) | buy proc_flame#0@(3,2) | refresh-paid | refresh-paid | lock proc_flame#3 :: wok=0 rain=0 refresh=3
+  - W9 merge-buy proc_flame#3->2 | repair dir proc_cumin@(3,3)->S | buy belt_turbo#2@(2,3) | buy srv_runner#1@(5,0) | refresh-free | merge-buy srv_runner#1->3 | buy proc_ice#0@(2,1) | buy proc_mallet#2@(4,4) | refresh-paid | buy srv_frisbee#1@(4,0) | buy proc_flame#2@(4,3) | refresh-paid | merge-buy stove_baozi#2->2 | buy proc_cumin#0@(4,2) :: wok=0 rain=0 refresh=3
+  - W10 merge-buy proc_cumin#2->2 | buy stove_baozi#1@(3,5) | belt@(3,3)N | buy stove_baozi#3@(5,5) | buy srv_catapult#0@(1,0) | refresh-free | buy proc_fryer#1@(3,3) | buy srv_ramen#0@(5,0) | buy proc_stinky#3@(4,1) | refresh-paid | merge-buy stove_baozi#2->2 | lock proc_fryer#3 | lock proc_mallet#1 :: wok=0 rain=0 refresh=2
+  - W11 merge-buy proc_fryer#3->2 | repair dir proc_mallet@(3,4)->N | repair belt@(2,4)N | merge-buy proc_mallet#1->2 | repair belt@(4,4)N | repair dir proc_flame@(4,3)->N | buy belt_turbo#2@(2,4) | buy proc_ice#0@(4,4) | refresh-free | buy srv_runner#2@(6,0) | buy proc_stinky#0@(1,5) | refresh-paid | buy stove_xiaolong#0@(5,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | lock belt_turbo#2 :: wok=0 rain=0 refresh=6
+  - W12 merge-buy belt_turbo#2->2 | repair belt@(2,4)N | buy proc_mallet#1@(2,4) | refresh-free | buy proc_flame#1@(1,4) | buy proc_mallet#3@(1,3) | refresh-paid | merge-buy srv_frisbee#0->2 | merge-buy srv_catapult#1->2 | buy srv_sniper#3@(3,0) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 merge-buy proc_ice#0->2 | repair dir stove_xiaolong@(4,5)->W | repair dir belt_normal@(5,4)->N | buy srv_runner#3@(4,0) | refresh-free | merge-buy proc_mallet#2->2 | repair belt@(2,4)N | buy proc_cumin#3@(2,4) | refresh-paid | merge-buy srv_runner#1->2 | buy proc_fryer#0@(1,2) | buy proc_mallet#3@(1,1) | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(1,4)N | buy proc_flame#2@(1,4) | refresh-paid | lock proc_stinky#0 | buy belt_turbo#3@(5,4) | refresh-paid :: wok=0 rain=0 refresh=5
+  - W14 merge-buy proc_stinky#0->2 | buy stove_baozi#1@(1,5) | buy srv_runner#3@(6,0) | buy proc_ice#2@(5,3) | refresh-free | buy proc_fryer#2@(5,2) | buy proc_ice#3@(5,1) | refresh-paid | refresh-paid | buy proc_mallet#3@(0,5) | refresh-paid | buy belt_turbo#2@(0,4) | refresh-paid | buy proc_cumin#3@(0,3) | refresh-paid | lock proc_mallet#3 :: wok=0 rain=0 refresh=6
+  - W15 merge-buy proc_cumin#2->2 | repair belt@(2,4)N | merge-buy proc_mallet#3->3 | repair belt@(3,4)N | repair belt@(1,3)N | buy proc_cat#0@(3,4) | buy proc_spotlight#1@(4,4) | refresh-free | buy proc_cat#1@(2,4) | buy stove_xiaolong#2@(0,5) | refresh-paid | merge-buy stove_xiaolong#0->2 :: wok=0 rain=0 refresh=2
+  - W16 merge-buy proc_fryer#3->2 | repair dir belt_normal@(6,2)->N | merge-buy belt_turbo#1->2 | repair belt@(0,4)N | repair dir belt_normal@(6,4)->N | buy proc_mallet#2@(1,3) | refresh-free | merge-buy proc_ice#1->2 | repair dir belt_normal@(6,3)->N | buy proc_cumin#2@(0,4) | buy belt_turbo#0@(0,2) | buy proc_mallet#3@(0,1) | refresh-paid | buy proc_cumin#2@(6,4) | buy proc_fryer#3@(6,3) | refresh-paid | merge-buy proc_cumin#3->3 | repair belt@(0,4)N | repair belt@(0,3)N | repair belt@(6,4)N :: wok=0 rain=0 refresh=3
+  - W17 buy proc_stinky#1@(0,4) | refresh-free | buy belt_turbo#0@(0,3) | buy splitter#3@(6,4) | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(1,3)N | buy proc_spotlight#2@(5,5) | repair belt@(5,4)N | repair belt@(5,3)N | buy proc_mallet#3@(1,3) | refresh-paid | buy portal#0@(5,4) | refresh-paid | merge-buy belt_turbo#3->3 | repair belt@(2,3)N | repair belt@(5,2)N | repair belt@(0,3)N | lock portal#1 :: wok=0 rain=0 refresh=4
+  - W18 merge-buy proc_cat#2->2 | repair belt@(3,4)N | merge-buy portal#1->2 | repair belt@(5,4)N | buy proc_ice#0@(3,4) | refresh-free | buy proc_cumin#3@(2,3) | refresh-paid | buy splitter#0@(5,4) | refresh-paid | buy proc_ice#0@(5,3) | buy proc_mallet#3@(5,2) | refresh-paid | refresh-paid | lock proc_spotlight#0 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W19 merge-buy proc_spotlight#0->2 | buy belt_turbo#2@(0,3) | buy proc_flame#3@(6,2) | refresh-free | buy proc_cumin#3@(6,1) | buy proc_fryer#2@(5,5) | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(4,3)N | repair belt@(1,4)N | repair belt@(6,2)N | sell belt_normal@(4,3) | repair belt@(4,3)N | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(3,3)N | repair belt@(6,3)N | merge-buy splitter#3->2 | repair belt@(6,4)N | refresh-paid | merge-buy proc_mallet#3->2 | repair belt@(1,3)N | buy proc_stinky#2@(3,3) | refresh-paid | lock proc_ice#1 | refresh-paid | lock proc_cumin#3 :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_cumin#3->2 | repair belt@(2,3)N | merge-buy proc_ice#1->3 | repair belt@(3,4)N | repair belt@(5,3)N | repair belt@(5,1)N | buy stove_baozi#0@(5,5) | refresh-free | buy proc_fryer#0@(3,4) | refresh-paid | merge-buy stove_baozi#2->3 | sell belt_normal@(1,4) | refresh-paid | buy stove_baozi#0@(3,5) | buy proc_ice#2@(2,3) | refresh-paid | buy proc_fryer#0@(4,3) | buy proc_flame#2@(1,3) | refresh-paid | buy proc_cumin#2@(5,3) | buy stove_hotpot#0@(1,5) | belt@(1,4)N | refresh-paid | buy stove_baozi#2@(5,5) | refresh-paid :: wok=0 rain=0 refresh=7
+  - W21 merge-buy proc_fryer#1->2 | repair belt@(3,4)N | buy belt_turbo#2@(3,4) | buy splitter#0@(1,4) | refresh-free | buy proc_cat#0@(5,1) | buy proc_mallet#3@(6,4) | refresh-paid | merge-buy stove_baozi#3->2 | merge-buy proc_stinky#1->2 | repair belt@(0,4)N | buy proc_fryer#2@(0,4) | refresh-paid | buy splitter#2@(6,3) | buy proc_mallet#3@(6,2) | refresh-paid | merge-buy stove_hotpot#0->2 :: wok=0 rain=0 refresh=4
+  - W22 buy proc_cat#1@(5,5) | buy stove_bone#3@(6,5) | refresh-free | merge-buy splitter#1->2 | repair belt@(1,4)N | buy portal#0@(1,4) | sell proc_cumin@(5,3) | refresh-paid | buy splitter#0@(5,3) | refresh-paid | refresh-paid | merge-buy proc_cat#1->2 | buy proc_spotlight#2@(5,5) | refresh-paid | lock proc_mallet#1 | refresh-paid | lock belt_turbo#0 :: wok=0 rain=0 refresh=6
+  - W23 merge-buy belt_turbo#0->2 | repair belt@(3,4)N | merge-buy proc_mallet#1->3 | repair belt@(6,4)N | repair belt@(6,2)N | buy splitter#3@(3,4) | buy portal#2@(6,4) | refresh-free | buy proc_cat#2@(6,2) | refresh-paid | merge-buy portal#3->3 | repair belt@(1,4)N | repair belt@(6,4)N | refresh-paid | merge-buy splitter#3->3 | repair belt@(3,4)N | repair belt@(5,4)N | repair belt@(5,3)N | repair belt@(6,3)N | refresh-paid | refresh-paid | refresh-paid | refresh-paid | buy belt_turbo#2@(3,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 buy belt_turbo#0@(1,4) | buy portal#3@(5,4) | refresh-free | buy proc_mallet#3@(5,3) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-paid | buy proc_cumin#2@(6,4) | buy proc_flame#1@(6,3) | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(3,4)N | buy belt_turbo#3@(3,4) | refresh-paid | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(6,3)N | buy proc_cat#3@(6,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#0->3 | repair belt@(2,4)N | repair belt@(6,3)N | repair belt@(6,2)N | buy proc_stinky#1@(2,4) :: wok=0 rain=0 refresh=9
+  - W25 buy proc_cat#3@(6,3) | buy proc_cumin#1@(6,2) | sell proc_cumin@(6,4) | repair belt@(6,4)N | refresh-free | buy proc_cumin#1@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_cumin@(6,2) | buy proc_stinky#0@(6,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(6,2)N | buy proc_flame#0@(3,3) | buy proc_ice#1@(2,4) | refresh-paid | buy proc_mallet#3@(6,2) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_mallet#1->2 | repair belt@(5,3)N | buy proc_flame#2@(5,3) :: wok=0 rain=0 refresh=9
+  - W27 sell proc_cumin@(6,4) | buy proc_mallet#0@(6,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(5,3)N | buy proc_cat#2@(5,3) | refresh-paid | merge-buy proc_cat#3->2 | repair belt@(6,3)N | buy proc_fryer#1@(6,3) | refresh-paid | refresh-paid | merge-buy proc_ice#1->2 | repair belt@(2,4)N | refresh-paid | buy proc_cat#1@(2,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 sell belt_turbo@(3,4) | repair belt@(3,4)N | refresh-free | buy belt_turbo#0@(3,4) | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(0,4)N | refresh-paid | buy proc_cat#2@(0,4) | merge-buy proc_cat#3->2 | repair belt@(2,4)N | buy proc_stinky#0@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 sell belt_turbo@(3,4) | buy proc_fryer#1@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S3 seed=99 outcome=defeat failWave=2 gold=1 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy belt_turbo#2@(3,5) | repair belt@(3,4)N | buy srv_runner#1@(2,0) | merge-buy srv_runner#3->2 | repair belt@(2,5)W | repair belt@(2,4)W | repair belt@(2,3)W | refresh-free :: wok=0 rain=0 refresh=1
+- S3 seed=2026 outcome=defeat failWave=2 gold=1 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | buy srv_runner#3@(2,0) | refresh-free | merge-buy srv_runner#0->2 :: wok=0 rain=0 refresh=1
+- S4 seed=20261226 outcome=defeat failWave=7 gold=32 hp=-2
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy belt_turbo#1@(3,4) | refresh-free | merge-buy proc_cumin#2->2 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 buy srv_catapult#3@(2,0) | buy srv_runner#1@(4,0) | merge-buy srv_runner#2->2 | repair belt@(2,4)W | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(2,4)->N | refresh-free :: wok=0 rain=0 refresh=1
+  - W4 buy srv_frisbee#2@(3,0) | buy srv_runner#3@(4,0) | buy proc_cumin#0@(2,4) | buy proc_cumin#1@(2,3) | refresh-free | merge-buy proc_cumin#0->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 buy proc_cumin#2@(2,2) | buy stove_bone#1@(3,5) | buy stove_bone#3@(2,5) | belt@(2,4)N | belt@(2,3)N | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 buy proc_cumin#3@(2,4) | buy stove_xiaolong#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | buy belt_turbo#2@(2,3) | buy stove_baozi#0@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair dir belt_normal@(1,1)->W | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | refresh-free | lock stove_baozi#3 :: wok=0 rain=0 refresh=1
+  - W7 merge-buy stove_baozi#3->2 | buy srv_runner#0@(1,0) | merge-buy srv_runner#1->2 | repair dir stove_xiaolong@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy splitter#2@(2,1) | repair dir proc_flame@(3,1)->N | refresh-free | buy srv_catapult#0@(4,0) | merge-buy srv_catapult#2->2 | buy proc_flame#1@(4,4) | refresh-paid | merge-buy proc_cumin#2->3 | repair dir belt_normal@(4,2)->N | repair dir belt_normal@(4,3)->N | repair dir proc_flame@(4,4)->N | repair dir stove_xiaolong@(4,5)->N :: wok=0 rain=0 refresh=2
+- S4 seed=1 outcome=victory failWave=- gold=1532 hp=140
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#2@(2,0) | refresh-free | merge-buy srv_runner#1->2 | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy srv_runner#1@(3,0) | buy srv_runner#2@(2,0) | merge-buy srv_runner#3->2 | refresh-free | buy srv_runner#1@(3,0) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy proc_cumin#3@(3,4) | refresh-free | merge-buy proc_cumin#0->2 | repair belt@(3,4)N | buy srv_catapult#3@(2,0) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy srv_runner#2@(4,0) | buy proc_cumin#0@(3,4) | refresh-free | merge-buy srv_runner#1->3 | buy srv_runner#3@(3,0) | refresh-paid | buy srv_runner#0@(4,0) | buy proc_cumin#3@(3,3) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 buy srv_frisbee#3@(1,0) | buy belt_turbo#1@(2,3) | buy belt_turbo#2@(2,2) | buy stove_bone#0@(2,5) | belt@(2,4)N | refresh-free | merge-buy srv_runner#1->2 | merge-buy proc_cumin#2->2 :: wok=0 rain=0 refresh=1
+  - W7 repair belt@(3,4)N | buy srv_catapult#0@(4,0) | buy srv_runner#1@(5,0) | buy proc_flame#2@(3,4) | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | refresh-free | merge-buy proc_flame#2->2 | repair belt@(3,4)N | merge-buy stove_baozi#1->2 | move stove stove_baozi (5,5)->(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | buy srv_runner#0@(6,0) | refresh-paid | lock belt_turbo#2 :: wok=0 rain=0 refresh=2
+  - W8 merge-buy srv_runner#0->2 | merge-buy belt_turbo#2->2 | repair belt@(2,3)N | buy proc_ice#1@(3,4) | buy proc_ice#3@(2,4) | refresh-free | buy srv_runner#1@(6,0) | buy stove_xiaolong#0@(3,5) | buy belt_turbo#3@(2,3) | refresh-paid | buy stove_baozi#1@(4,5) | buy stove_baozi#3@(1,5) | belt@(1,4)N :: wok=0 rain=0 refresh=2
+  - W9 merge-buy proc_ice#1->2 | repair belt@(3,4)N | repair belt@(2,4)N | merge-buy stove_baozi#0->2 | move stove stove_baozi (6,5)->(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | buy stove_xiaolong#2@(4,5) | buy stove_baozi#3@(1,5) | refresh-free | buy proc_flame#2@(3,4) | buy proc_fryer#1@(2,4) | buy stove_baozi#3@(0,5) | belt@(0,4)N | refresh-paid | buy proc_fryer#2@(2,1) | refresh-paid | merge-buy stove_xiaolong#0->2 | lock stove_baozi#1 :: wok=0 rain=0 refresh=3
+  - W10 merge-buy srv_catapult#3->2 | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#1->3 | buy belt_turbo#2@(4,4) | buy proc_ice#0@(4,3) | refresh-free | buy proc_ice#0@(4,2) | buy proc_stinky#3@(4,1) | buy srv_sniper#2@(4,0) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W11 merge-buy belt_turbo#3->2 | buy proc_flame#0@(1,4) | buy stove_xiaolong#2@(4,5) | belt@(4,4)N | refresh-free | buy stove_xiaolong#0@(1,5) | buy proc_mallet#3@(4,4) | buy stove_hotpot#2@(5,5) | refresh-paid | buy proc_cumin#2@(1,3) | buy stove_baozi#1@(6,5) | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(3,4)N :: wok=0 rain=0 refresh=3
+  - W12 merge-buy stove_xiaolong#0->2 | buy proc_cumin#2@(3,4) | buy proc_flame#1@(1,2) | buy proc_spotlight#3@(4,5) | refresh-free | merge-buy proc_ice#1->2 | repair belt@(4,3)N | buy proc_stinky#3@(4,3) | refresh-paid | merge-buy proc_fryer#2->2 | repair belt@(2,4)N | refresh-paid | lock proc_cumin#3 :: wok=0 rain=0 refresh=3
+  - W13 merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair belt@(1,3)N | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(3,3) | refresh-free | merge-buy proc_stinky#1->2 | repair belt@(4,3)N | buy belt_turbo#0@(2,4) | buy proc_ice#2@(4,3) | refresh-paid | buy splitter#2@(1,3) | buy portal#1@(1,1) | repair dir proc_flame@(3,1)->N | repair dir proc_fryer@(2,1)->N | refresh-paid | buy proc_fryer#0@(5,4) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(3,4)N :: wok=0 rain=0 refresh=4
+  - W14 buy belt_turbo#2@(3,4) | refresh-free | buy proc_stinky#1@(5,3) | refresh-paid | buy proc_ice#1@(5,2) | buy proc_stinky#2@(5,1) | refresh-paid | buy splitter#0@(0,4) | refresh-paid | merge-buy belt_turbo#0->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair belt@(2,3)N | merge-buy proc_ice#1->3 | repair belt@(4,3)N | repair belt@(4,2)N | repair belt@(5,2)N | lock portal#2 | lock portal#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W15 merge-buy portal#2->2 | repair belt@(1,1)N | buy portal#3@(3,4) | sell belt_normal@(0,3) | refresh-free | buy proc_mallet#1@(2,4) | refresh-paid | merge-buy splitter#1->2 | repair belt@(1,3)N | repair belt@(0,4)N | buy portal#0@(2,3) | repair portal#143 role/dir | refresh-paid | buy splitter#1@(4,3) | buy proc_flame#0@(4,2) | refresh-paid | lock proc_flame#0 :: wok=0 rain=0 refresh=4
+  - W16 merge-buy proc_flame#0->3 | repair belt@(1,4)N | repair belt@(1,2)N | buy belt_turbo#1@(1,4) | refresh-free | buy belt_turbo#3@(1,3) | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(1,4)N | repair belt@(1,3)N | buy proc_ice#3@(1,4) | refresh-paid | merge-buy proc_mallet#3->2 | repair belt@(4,4)N | buy proc_cat#1@(4,4) | refresh-paid | lock portal#1 | lock portal#3 | refresh-paid | refresh-paid | lock proc_stinky#2 :: wok=0 rain=0 refresh=6
+  - W17 merge-buy proc_stinky#2->2 | repair belt@(5,3)N | refresh-free | refresh-paid | buy proc_fryer#0@(1,3) | refresh-paid | refresh-paid | refresh-paid | buy splitter#0@(1,2) | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 merge-buy splitter#2->2 | repair belt@(4,3)N | merge-buy proc_fryer#3->2 | repair belt@(5,4)N | buy proc_cumin#0@(4,3) | buy proc_cat#1@(1,1) | refresh-free | buy proc_mallet#0@(5,4) | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(4,4)N | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 buy proc_ice#3@(4,4) | refresh-free | buy proc_cumin#2@(5,3) | merge-buy proc_cumin#3->2 | repair belt@(5,3)N | buy belt_turbo#0@(5,3) | refresh-paid | buy splitter#1@(5,2) | buy proc_cumin#3@(0,4) | buy proc_mallet#0@(0,2) | refresh-paid | buy proc_flame#3@(0,1) | buy belt_turbo#2@(6,4) | buy proc_cat#1@(6,3) | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(6,4)N | merge-buy proc_mallet#2->2 | repair belt@(5,4)N | refresh-paid | lock proc_ice#0 :: wok=0 rain=0 refresh=5
+  - W20 merge-buy proc_ice#0->2 | repair belt@(4,4)N | buy proc_cumin#3@(4,4) | buy proc_ice#2@(5,4) | refresh-free | merge-buy proc_cumin#1->3 | repair belt@(4,4)N | repair belt@(4,3)N | repair belt@(0,4)N | buy proc_ice#3@(4,4) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(5,4)N | buy proc_ice#3@(4,3) | refresh-paid | buy proc_stinky#3@(5,4) | refresh-paid | refresh-paid | buy proc_fryer#1@(0,4) | refresh-paid | buy splitter#2@(6,4) | refresh-paid | buy proc_fryer#2@(6,2) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W21 sell proc_flame@(0,1) | repair belt@(0,1)N | refresh-free | refresh-paid | buy proc_cumin#3@(0,1) | refresh-paid | merge-buy proc_fryer#3->3 | repair belt@(1,3)N | repair belt@(0,4)N | repair belt@(6,2)N | buy proc_flame#0@(1,3) | buy proc_flame#2@(0,4) | refresh-paid | buy proc_mallet#0@(6,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 refresh-free | merge-buy splitter#2->3 | repair belt@(5,2)N | repair belt@(0,3)N | repair belt@(6,4)N | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(0,4)N | buy splitter#2@(5,2) | sell belt_normal@(0,3) | buy proc_spotlight#3@(0,3) | refresh-paid | buy proc_fryer#1@(6,4) | refresh-paid | merge-buy proc_spotlight#0->2 | buy stove_xiaolong#1@(4,5) | refresh-paid | buy proc_ice#2@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | refresh-paid | refresh-paid | merge-buy proc_ice#0->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(0,4)N | buy proc_ice#3@(4,4) | refresh-paid | buy proc_fryer#3@(1,4) | buy proc_stinky#1@(0,4) | sell proc_cumin@(0,1) | repair belt@(0,1)N | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(5,4)N | repair belt@(0,4)N | merge-buy portal#1->3 | repair belt@(3,4)N | repair belt@(2,3)N | refresh-paid | buy proc_stinky#0@(3,4) | refresh-paid | buy proc_flame#2@(2,3) | buy proc_ice#0@(5,4) | refresh-paid | buy splitter#2@(0,1) | buy proc_flame#0@(0,4) | merge-buy proc_flame#1->2 | repair belt@(0,4)N | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(6,4)N | buy proc_cumin#2@(6,4) :: wok=0 rain=0 refresh=9
+  - W24 merge-buy splitter#3->2 | repair belt@(5,2)N | refresh-free | buy portal#2@(5,2) | repair portal#269 role/dir | buy proc_cat#0@(0,4) | refresh-paid | sell proc_cumin@(6,4) | repair belt@(6,4)N | refresh-paid | buy splitter#0@(6,4) | refresh-paid | merge-buy proc_cat#3->2 | repair belt@(0,4)N | buy proc_stinky#0@(0,4) | merge-buy proc_stinky#1->2 | repair belt@(0,4)N | refresh-paid | refresh-paid | buy proc_flame#1@(0,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 merge-buy proc_ice#3->2 | repair belt@(5,4)N | buy proc_fryer#0@(5,4) | refresh-free | sell proc_flame@(0,4) | buy proc_mallet#0@(0,4) | refresh-paid | refresh-paid | merge-buy proc_mallet#0->3 | repair belt@(2,4)N | repair belt@(0,4)N | repair belt@(6,2)N | buy proc_cumin#2@(2,4) | buy proc_stinky#3@(6,2) | refresh-paid | buy belt_turbo#1@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | sell proc_cumin@(2,4) | buy proc_spotlight#1@(2,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | sell belt_turbo@(0,4) | buy proc_spotlight#2@(0,4) | refresh-paid | merge-buy proc_spotlight#0->2 | repair belt@(2,4)N | refresh-paid | buy proc_ice#1@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | sell proc_ice@(2,4) | buy proc_spotlight#2@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+- S4 seed=99 outcome=defeat failWave=3 gold=0 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#1@(2,0) | merge-buy srv_runner#3->2 | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | refresh-free :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy srv_runner#0@(3,0) | buy srv_runner#3@(2,0) | buy proc_cumin#2@(3,4) | refresh-free | merge-buy srv_runner#0->2 | merge-buy proc_cumin#1->2 :: wok=0 rain=0 refresh=1
+- S4 seed=2026 outcome=defeat failWave=2 gold=1 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#3@(2,0) | buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | refresh-free | merge-buy srv_runner#0->2 :: wok=0 rain=0 refresh=1
+
+### R3
+
+- 前 3 批败波：W2、W5、W6
+- 保留摘要局数：17/20
+
+- S1 seed=1 outcome=defeat failWave=30 gold=3777 hp=-8
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy stove_xiaolong#0 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#1 | refresh-free | buy belt_turbo#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | refresh-paid | buy proc_ice#0 | refresh-paid | buy stove_bone#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=3
+  - W7 buy proc_fryer#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W8 refresh-free | buy srv_frisbee#0 | buy proc_fryer#1 | refresh-paid | buy stove_bone#0 :: wok=0 rain=0 refresh=2
+  - W9 buy srv_runner#1 | refresh-free | buy splitter#3 | refresh-paid | buy srv_catapult#2 | buy srv_runner#3 :: wok=0 rain=0 refresh=2
+  - W10 buy srv_sniper#0 | refresh-free | refresh-paid | refresh-paid | buy proc_stinky#0 :: wok=0 rain=0 refresh=3
+  - W11 buy splitter#3 | refresh-free | buy proc_cat#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S1 seed=42 outcome=defeat failWave=5 gold=79 hp=-2
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | buy stove_xiaolong#2 | buy proc_flame#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid | buy belt_turbo#2 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S1 seed=99 outcome=defeat failWave=5 gold=81 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | buy proc_flame#1 | buy belt_turbo#3 :: wok=0 rain=0 refresh=2
+- S1 seed=2026 outcome=defeat failWave=30 gold=4085 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#1 | refresh-free | refresh-paid | buy stove_xiaolong#1 | buy belt_turbo#3 :: wok=0 rain=0 refresh=2
+  - W4 buy stove_xiaolong#0 | refresh-free | refresh-paid | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_runner#1 | buy proc_ice#2 | buy srv_frisbee#3 | refresh-free | buy srv_sniper#1 | buy proc_mallet#2 | buy srv_catapult#3 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_ice#1 | refresh-free | buy proc_stinky#1 | refresh-paid | buy proc_stinky#0 :: wok=0 rain=0 refresh=2
+  - W8 buy belt_turbo#1 | buy portal#2 | refresh-free | buy srv_frisbee#1 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy proc_fryer#1 | buy stove_baozi#3 | refresh-paid | buy stove_baozi#1 :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | refresh-paid | refresh-paid | buy stove_bone#3 :: wok=0 rain=0 refresh=3
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=20261226 outcome=defeat failWave=30 gold=3650 hp=-7
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | refresh-paid | buy stove_baozi#2 | refresh-paid | buy proc_cumin#0 :: wok=0 rain=0 refresh=3
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | buy stove_hotpot#1 | refresh-paid | buy belt_turbo#2 :: wok=0 rain=0 refresh=2
+  - W6 buy stove_xiaolong#0 | refresh-free | refresh-paid | buy proc_mallet#1 :: wok=0 rain=0 refresh=2
+  - W7 buy srv_frisbee#1 | refresh-free | buy splitter#1 | buy proc_mallet#2 :: wok=0 rain=0 refresh=1
+  - W8 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_xiaolong#3 | buy belt_turbo#1 :: wok=0 rain=0 refresh=4
+  - W9 buy proc_ice#0 | buy srv_frisbee#3 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W10 buy srv_catapult#0 | refresh-free | buy srv_ramen#2 | buy proc_stinky#1 | buy proc_stinky#3 :: wok=0 rain=0 refresh=1
+  - W11 buy srv_sniper#2 | buy proc_fryer#3 | refresh-free | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W12 buy stove_bone#3 | refresh-free | refresh-paid | buy stove_baozi#0 | buy stove_baozi#3 :: wok=0 rain=0 refresh=2
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=1 outcome=defeat failWave=30 gold=3753 hp=-10
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | refresh-paid | buy proc_flame#1 :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_hotpot#2 | buy belt_turbo#0 :: wok=0 rain=0 refresh=4
+  - W6 buy proc_ice#1 | refresh-free | buy srv_frisbee#2 | buy srv_runner#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_xiaolong#0 | buy srv_frisbee#1 | buy proc_mallet#3 | refresh-free | buy srv_runner#3 :: wok=0 rain=0 refresh=1
+  - W8 buy belt_turbo#0 | refresh-free | buy stove_xiaolong#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W9 buy proc_stinky#1 | buy srv_catapult#0 | refresh-free | refresh-paid | buy splitter#3 :: wok=0 rain=0 refresh=2
+  - W10 buy proc_stinky#1 | buy srv_catapult#3 | refresh-free | buy proc_fryer#3 :: wok=0 rain=0 refresh=1
+  - W11 buy stove_hotpot#1 | buy splitter#0 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 buy stove_bone#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=42 outcome=defeat failWave=30 gold=3666 hp=-15
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_sniper#1 | buy proc_ice#0 | buy proc_ice#2 | refresh-free | buy stove_baozi#0 :: wok=0 rain=0 refresh=1
+  - W7 buy stove_baozi#1 | buy proc_mallet#0 | refresh-free | buy stove_hotpot#1 :: wok=0 rain=0 refresh=1
+  - W8 buy stove_xiaolong#2 | refresh-free | buy proc_stinky#2 | refresh-paid | buy stove_xiaolong#1 :: wok=0 rain=0 refresh=2
+  - W9 buy belt_turbo#1 | buy belt_turbo#2 | refresh-free | buy srv_runner#1 :: wok=0 rain=0 refresh=1
+  - W10 buy srv_frisbee#2 | buy proc_fryer#3 | refresh-free | refresh-paid | buy proc_mallet#0 | buy srv_ramen#1 :: wok=0 rain=0 refresh=2
+  - W11 buy proc_fryer#2 | refresh-free | buy stove_bone#0 | refresh-paid | buy proc_stinky#2 :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=99 outcome=defeat failWave=30 gold=3654 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy belt_turbo#3 :: wok=0 rain=0 refresh=4
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | refresh-paid | buy stove_xiaolong#3 | refresh-paid | buy belt_turbo#1 | buy stove_bone#0 | buy srv_runner#3 :: wok=0 rain=0 refresh=3
+  - W7 buy proc_ice#2 | buy srv_runner#0 | buy srv_frisbee#3 | refresh-free | buy proc_flame#3 | buy proc_ice#0 :: wok=0 rain=0 refresh=1
+  - W8 buy srv_frisbee#2 | buy proc_stinky#3 | refresh-free | buy proc_fryer#0 | buy stove_bone#3 :: wok=0 rain=0 refresh=1
+  - W9 refresh-free | buy srv_sniper#3 | refresh-paid | buy splitter#2 | buy proc_fryer#3 :: wok=0 rain=0 refresh=2
+  - W10 buy stove_xiaolong#3 | refresh-free | refresh-paid | buy srv_sniper#1 :: wok=0 rain=0 refresh=2
+  - W11 buy proc_mallet#2 | refresh-free | buy portal#1 | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S2 seed=2026 outcome=defeat failWave=30 gold=3867 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_ice#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 buy proc_flame#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy stove_xiaolong#3 | buy proc_ice#0 | buy proc_mallet#1 | refresh-free | buy stove_xiaolong#1 :: wok=0 rain=0 refresh=1
+  - W7 buy proc_cumin#0 | buy srv_frisbee#1 | buy proc_fryer#2 | buy srv_runner#3 :: wok=0 rain=0 refresh=0
+  - W8 refresh-free | buy srv_runner#0 | refresh-paid | buy srv_frisbee#0 :: wok=0 rain=0 refresh=2
+  - W9 buy proc_stinky#1 | buy proc_mallet#3 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | refresh-paid | buy srv_catapult#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W11 refresh-free | buy stove_hotpot#2 | refresh-paid | buy srv_catapult#1 :: wok=0 rain=0 refresh=2
+  - W12 buy splitter#2 | refresh-free | buy proc_fryer#1 | refresh-paid | buy belt_turbo#1 | buy stove_bone#3 :: wok=0 rain=0 refresh=2
+  - W13 buy belt_turbo#3 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S3 seed=1 outcome=defeat failWave=6 gold=131 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | buy proc_cumin#0 | buy proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 refresh-free | buy stove_xiaolong#1 | buy stove_baozi#3 | buy proc_cumin#2 :: wok=0 rain=0 refresh=1
+- S3 seed=42 outcome=defeat failWave=30 gold=3794 hp=-14
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 refresh-free | buy stove_baozi#0 | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=2
+  - W3 buy proc_cumin#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | buy proc_cumin#2 | buy proc_cumin#3 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy srv_sniper#0 | buy proc_cumin#3 | buy srv_frisbee#1 | buy proc_mallet#2 :: wok=0 rain=0 refresh=0
+  - W7 buy proc_fryer#0 | buy stove_xiaolong#1 | buy stove_baozi#3 | buy stove_bone#2 :: wok=0 rain=0 refresh=0
+  - W8 buy proc_flame#0 | buy splitter#1 | buy proc_ice#2 | refresh-free | buy srv_sniper#1 | buy belt_turbo#2 | buy proc_flame#0 | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W9 buy stove_baozi#1 | buy belt_turbo#2 | buy stove_xiaolong#0 | buy proc_mallet#3 :: wok=0 rain=0 refresh=0
+  - W10 buy proc_ice#0 | refresh-free | buy srv_runner#2 | buy proc_cumin#3 | buy stove_bone#1 :: wok=0 rain=0 refresh=1
+  - W11 buy srv_runner#2 | buy proc_flame#0 | buy srv_frisbee#3 | buy proc_ice#1 :: wok=0 rain=0 refresh=0
+  - W12 buy srv_frisbee#2 | buy proc_cumin#0 | buy proc_fryer#1 | refresh-free | buy srv_runner#0 | buy srv_runner#1 | buy proc_mallet#2 :: wok=0 rain=0 refresh=1
+  - W13 buy stove_baozi#1 | buy proc_cumin#0 | buy srv_runner#3 | buy proc_ice#2 :: wok=0 rain=0 refresh=0
+  - W14 buy srv_runner#2 | buy stove_xiaolong#0 | refresh-free | buy proc_cumin#1 | buy proc_cumin#2 | buy proc_flame#0 | buy proc_flame#3 :: wok=0 rain=0 refresh=1
+  - W15 buy proc_mallet#0 | buy portal#2 | refresh-free | buy proc_mallet#0 :: wok=0 rain=0 refresh=1
+  - W16 buy proc_mallet#1 | buy portal#2 | refresh-free | refresh-paid | buy belt_turbo#1 :: wok=0 rain=0 refresh=2
+  - W17 buy portal#3 | refresh-free | buy proc_fryer#3 | buy splitter#0 | buy splitter#1 :: wok=0 rain=0 refresh=1
+  - W18 buy portal#0 | refresh-free | buy proc_cat#3 | buy proc_fryer#1 :: wok=0 rain=0 refresh=1
+  - W19 buy proc_flame#2 | refresh-free | buy proc_fryer#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S3 seed=2026 outcome=defeat failWave=6 gold=123 hp=-1
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_baozi#0 | refresh-free | refresh-paid | refresh-paid | buy proc_cumin#2 :: wok=0 rain=0 refresh=3
+  - W3 refresh-free | buy proc_cumin#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_cumin#3 | refresh-free | buy proc_cumin#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W6 buy stove_xiaolong#0 | buy stove_baozi#1 | buy proc_cumin#2 | buy proc_flame#3 :: wok=0 rain=0 refresh=0
+- S4 seed=20261226 outcome=defeat failWave=30 gold=3672 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#0 | buy proc_cumin#3 | refresh-free | buy srv_frisbee#0 :: wok=0 rain=0 refresh=1
+  - W3 refresh-free | refresh-paid | buy srv_frisbee#3 | buy belt_turbo#0 :: wok=0 rain=0 refresh=2
+  - W4 buy proc_flame#3 | refresh-free | refresh-paid | buy belt_turbo#1 :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | buy stove_xiaolong#0 | buy stove_xiaolong#2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 refresh-free | refresh-paid | buy proc_mallet#2 | refresh-paid | buy splitter#2 :: wok=0 rain=0 refresh=3
+  - W7 refresh-free | refresh-paid | refresh-paid | refresh-paid | buy stove_hotpot#3 :: wok=0 rain=0 refresh=4
+  - W8 buy srv_runner#2 | buy proc_mallet#3 | refresh-free | buy srv_runner#0 | buy splitter#2 :: wok=0 rain=0 refresh=1
+  - W9 buy stove_bone#1 | refresh-free | buy proc_ice#0 | buy srv_sniper#1 | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W10 refresh-free | refresh-paid | buy srv_catapult#3 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W11 refresh-free | refresh-paid | refresh-paid | buy proc_fryer#2 :: wok=0 rain=0 refresh=3
+  - W12 buy proc_stinky#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=1 outcome=defeat failWave=30 gold=3750 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#2 | refresh-free | buy proc_cumin#0 | refresh-paid | buy srv_frisbee#2 :: wok=0 rain=0 refresh=2
+  - W3 buy srv_catapult#3 | buy proc_flame#1 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#0 | refresh-free | refresh-paid | buy srv_catapult#1 :: wok=0 rain=0 refresh=2
+  - W5 refresh-free | buy splitter#3 | buy belt_turbo#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 refresh-free | buy srv_sniper#0 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W7 buy srv_frisbee#3 | buy proc_mallet#0 | refresh-free | refresh-paid | buy proc_ice#0 | buy proc_ice#2 :: wok=0 rain=0 refresh=2
+  - W8 buy proc_fryer#1 | refresh-free | buy stove_bone#0 | buy proc_fryer#2 :: wok=0 rain=0 refresh=1
+  - W9 buy proc_mallet#1 | refresh-free | refresh-paid | buy stove_bone#2 :: wok=0 rain=0 refresh=2
+  - W10 refresh-free | buy stove_hotpot#2 | refresh-paid | buy splitter#1 :: wok=0 rain=0 refresh=2
+  - W11 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=42 outcome=defeat failWave=30 gold=3702 hp=-4
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy stove_xiaolong#3 | buy proc_cumin#0 | refresh-free | buy srv_runner#2 :: wok=0 rain=0 refresh=1
+  - W3 buy proc_flame#2 | refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | refresh-paid | buy belt_turbo#3 | refresh-paid | buy belt_turbo#0 :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | refresh-paid | refresh-paid | buy srv_frisbee#1 :: wok=0 rain=0 refresh=3
+  - W6 buy proc_fryer#2 | refresh-free | buy stove_baozi#0 | buy proc_ice#3 :: wok=0 rain=0 refresh=1
+  - W7 refresh-free | buy stove_bone#3 | buy proc_ice#2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W8 refresh-free | buy proc_stinky#0 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 buy srv_catapult#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 refresh-free | buy srv_catapult#3 | refresh-paid | buy proc_mallet#3 :: wok=0 rain=0 refresh=2
+  - W11 refresh-free | refresh-paid | buy srv_sniper#0 | refresh-paid | buy proc_stinky#3 :: wok=0 rain=0 refresh=3
+  - W12 refresh-free | buy proc_mallet#0 | refresh-paid | buy stove_baozi#1 | buy proc_fryer#3 :: wok=0 rain=0 refresh=2
+  - W13 buy stove_baozi#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 buy stove_hotpot#1 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=99 outcome=defeat failWave=30 gold=3643 hp=-8
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#1 | refresh-free | buy proc_cumin#3 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W3 buy srv_frisbee#2 | refresh-free | refresh-paid | refresh-paid | buy stove_xiaolong#2 :: wok=0 rain=0 refresh=3
+  - W4 buy srv_frisbee#0 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_flame#2 | refresh-free | buy belt_turbo#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy belt_turbo#2 | refresh-free | buy proc_ice#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W7 buy proc_ice#1 | refresh-free | refresh-paid | refresh-paid | buy srv_catapult#3 | buy splitter#2 | buy proc_stinky#0 :: wok=0 rain=0 refresh=3
+  - W8 refresh-free | buy stove_xiaolong#1 | refresh-paid | buy stove_xiaolong#3 :: wok=0 rain=0 refresh=2
+  - W9 refresh-free | refresh-paid | buy srv_catapult#2 | buy proc_stinky#0 :: wok=0 rain=0 refresh=2
+  - W10 buy stove_xiaolong#3 | buy stove_bone#0 | buy stove_bone#1 | refresh-free | buy proc_mallet#1 | buy proc_fryer#3 :: wok=0 rain=0 refresh=1
+  - W11 refresh-free | buy srv_catapult#1 | buy proc_fryer#0 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W12 refresh-free | refresh-paid | buy srv_catapult#2 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W13 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W15 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W16 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W17 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W18 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W19 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W21 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W22 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W23 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=4
+- S4 seed=2026 outcome=defeat failWave=2 gold=1 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) :: wok=0 rain=0 refresh=0
+  - W2 buy srv_runner#1 | refresh-free | buy srv_frisbee#0 :: wok=0 rain=0 refresh=1
+
+### R4
+
+- 前 3 批败波：W2、W3、W5
+- 保留摘要局数：19/20
+
+- S1 seed=20261226 outcome=victory failWave=- gold=1982 hp=18
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair belt@(3,3)N | refresh-free | lock proc_cumin#2 | lock proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy proc_cumin#2->2 | repair dir stove_baozi@(2,5)->N | buy proc_cumin#3@(3,4) | refresh-free | buy proc_cumin#1@(3,3) | buy stove_baozi#0@(3,5) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy proc_flame#2@(2,4) | refresh-free | merge-buy proc_cumin#1->2 | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(2,3) | buy stove_baozi#0@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W :: wok=0 rain=0 refresh=1
+  - W5 merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair dir stove_baozi@(2,5)->E | repair dir proc_flame@(2,4)->E | buy proc_fryer#3@(3,4) | refresh-free | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,3) | buy stove_baozi#1@(4,5) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy stove_xiaolong#1@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy stove_xiaolong#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy srv_runner#0@(2,0) | refresh-free | merge-buy stove_xiaolong#2->2 | lock proc_flame#3 :: wok=1 rain=0 refresh=1
+  - W7 merge-buy proc_flame#3->2 | repair dir belt_normal@(1,4)->S | buy stove_baozi#0@(5,5) | buy stove_xiaolong#1@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | belt@(0,1)N | repair dir stove_xiaolong@(0,5)->E | repair dir belt_normal@(0,4)->E | repair dir belt_normal@(0,3)->E | repair dir belt_normal@(0,2)->E | repair dir belt_normal@(0,1)->E | buy belt_turbo#2@(2,2) | refresh-free | buy stove_xiaolong#0@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy srv_frisbee#1@(4,0) | buy proc_ice#2@(2,1) | refresh-paid | lock stove_baozi#0 | lock srv_runner#2 :: wok=1 rain=0 refresh=2
+  - W8 merge-buy stove_baozi#0->3 | repair belt@(2,5)E | repair belt@(2,4)N | repair dir belt_normal@(2,5)->N | repair dir stove_xiaolong@(6,5)->N | merge-buy srv_runner#2->2 | repair dir belt_normal@(4,1)->N | repair dir proc_flame@(3,1)->E | buy proc_cumin#1@(2,5) | buy proc_flame#3@(2,4) | refresh-free | buy stove_baozi#3@(3,5) | buy proc_mallet#1@(4,4) | refresh-paid | buy srv_runner#1@(3,0) | buy srv_runner#3@(2,0) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W9 merge-buy proc_cumin#0->2 | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir stove_xiaolong@(1,5)->N | buy proc_cumin#3@(4,3) | buy stove_baozi#2@(2,5) | buy portal#1@(4,2) | refresh-free | merge-buy stove_baozi#1->2 | merge-buy srv_runner#3->2 | buy proc_cumin#0@(4,1) | buy srv_frisbee#2@(3,0) | refresh-paid | buy stove_baozi#0@(3,5) | buy belt_turbo#2@(1,4) | buy srv_runner#1@(2,0) | buy splitter#3@(1,3) | repair dir belt_normal@(0,3)->N | refresh-paid | merge-buy proc_cumin#3->2 | repair dir belt_normal@(5,3)->N :: wok=1 rain=1 refresh=3
+  - W10 merge-buy belt_turbo#3->2 | repair belt@(1,4)N | merge-buy portal#2->2 | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->N | buy proc_flame#0@(1,4) | buy proc_mallet#1@(1,2) | refresh-free | buy proc_fryer#0@(1,1) | merge-buy proc_fryer#3->2 | repair belt@(3,4)N | refresh-paid | lock stove_xiaolong#0 | lock srv_frisbee#1 | lock srv_frisbee#3 | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W11 merge-buy stove_xiaolong#0->2 | merge-buy srv_frisbee#1->2 | repair dir proc_flame@(3,1)->N | repair dir stove_xiaolong@(4,2)->W | repair dir proc_cumin@(4,1)->W | buy proc_spotlight#2@(4,5) | buy srv_frisbee#3@(4,0) | refresh-free | buy stove_hotpot#2@(0,5) | refresh-paid | buy stove_baozi#2@(6,5) | refresh-paid | buy proc_fryer#2@(3,4) | refresh-paid :: wok=1 rain=1 refresh=4
+  - W12 merge-buy proc_flame#3->2 | repair belt@(2,4)N | buy srv_catapult#1@(5,0) | buy proc_stinky#0@(2,4) | buy proc_cat#2@(5,4) | refresh-free | buy proc_flame#2@(5,3) | buy srv_frisbee#3@(6,0) | refresh-paid | lock srv_frisbee#0 | lock srv_frisbee#3 | lock proc_mallet#2 | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=4
+  - W13 merge-buy srv_frisbee#0->2 | merge-buy proc_mallet#2->2 | repair belt@(4,4)N | repair dir proc_flame@(5,3)->N | repair dir proc_cat@(5,4)->N | buy proc_fryer#1@(4,4) | buy srv_frisbee#3@(6,0) | refresh-free | buy proc_cat#1@(5,2) | refresh-paid | refresh-paid | refresh-paid | buy splitter#1@(5,1) | repair dir belt_normal@(6,2)->N | repair dir belt_normal@(6,3)->N | repair dir belt_normal@(6,4)->N | refresh-paid | merge-buy stove_baozi#1->2 | refresh-paid :: wok=2 rain=1 refresh=6
+  - W14 merge-buy splitter#2->2 | repair belt@(1,3)N | buy stove_baozi#3@(6,5) | refresh-free | buy splitter#1@(1,3) | buy splitter#2@(0,4) | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(4,4)N | buy portal#2@(0,3) | repair portal#90 role/dir | repair dir portal@(4,3)->N | refresh-paid | buy proc_cumin#0@(0,2) | buy proc_cumin#2@(0,1) | refresh-paid | lock splitter#0 | lock proc_cat#1 | refresh-paid | lock proc_cumin#3 :: wok=2 rain=1 refresh=5
+  - W15 merge-buy proc_cumin#3->3 | repair belt@(3,3)N | merge-buy splitter#0->2 | repair belt@(1,3)N | repair belt@(0,4)N | merge-buy proc_cat#1->2 | repair belt@(5,2)N | buy proc_stinky#2@(3,3) | refresh-free | buy splitter#2@(1,3) | refresh-paid | refresh-paid | buy stove_baozi#2@(5,5) | belt@(5,4)N | refresh-paid | refresh-paid | buy splitter#2@(0,4) | refresh-paid | lock stove_baozi#2 :: wok=1 rain=1 refresh=6
+  - W16 merge-buy stove_baozi#2->3 | buy belt_turbo#1@(6,4) | buy portal#3@(6,3) | refresh-free | merge-buy portal#3->3 | repair belt@(4,3)N | repair belt@(6,3)N | repair dir belt_normal@(5,4)->S | repair dir proc_flame@(5,3)->S | repair dir belt_normal@(5,2)->S | buy proc_flame#0@(4,4) | merge-buy proc_flame#1->3 | repair belt@(4,4)N | repair belt@(1,4)N | refresh-paid | buy proc_flame#0@(4,4) | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(3,3)N | repair belt@(2,4)N :: wok=1 rain=1 refresh=3
+  - W17 merge-buy splitter#1->3 | repair belt@(1,3)N | repair belt@(5,3)N | repair belt@(5,1)N | repair dir belt_normal@(5,3)->S | repair belt@(0,4)N | buy stove_baozi#3@(3,5) | refresh-free | buy belt_turbo#0@(3,3) | merge-buy belt_turbo#2->2 | repair dir belt_normal@(5,2)->N | repair dir belt_normal@(5,3)->N | repair dir belt_normal@(5,4)->N | repair belt@(6,4)N | sell belt_normal@(6,2) | repair belt@(6,2)N | refresh-paid | buy proc_cumin#1@(2,4) | buy proc_stinky#0@(4,3) | refresh-paid | buy proc_fryer#0@(1,4) | refresh-paid | buy proc_cumin#1@(1,3) | buy proc_mallet#0@(5,4) | refresh-paid | buy belt_turbo#0@(5,3) | buy belt_turbo#2@(5,2) | buy proc_ice#1@(5,1) | refresh-paid | lock proc_ice#0 :: wok=1 rain=1 refresh=6
+  - W18 merge-buy belt_turbo#1->3 | repair belt@(3,3)N | repair dir proc_mallet@(5,4)->S | merge-buy proc_ice#0->2 | repair belt@(5,3)N | repair belt@(5,2)N | repair belt@(5,1)N | refresh-free | buy proc_cat#2@(3,3) | refresh-paid | buy splitter#1@(5,3) | buy splitter#3@(5,2) | refresh-paid | merge-buy splitter#3->2 | buy proc_flame#2@(5,1) | refresh-paid | refresh-paid | buy belt_turbo#2@(0,4) | refresh-paid :: wok=1 rain=1 refresh=6
+  - W19 buy proc_spotlight#2@(5,3) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-free | buy portal#2@(6,4) | repair portal#146 role/dir | buy stove_baozi#0@(6,5) | buy proc_mallet#3@(6,3) | refresh-paid | merge-buy stove_baozi#0->2 | buy stove_baozi#2@(6,5) | buy proc_ice#1@(6,2) | refresh-paid | buy proc_fryer#0@(6,1) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(2,4)N | merge-buy proc_mallet#3->2 | repair belt@(5,4)N | refresh-paid | buy splitter#1@(2,4) | refresh-paid :: wok=1 rain=1 refresh=6
+  - W20 merge-buy proc_flame#3->2 | repair belt@(4,4)N | buy proc_ice#2@(4,4) | refresh-free | merge-buy proc_spotlight#0->2 | buy proc_spotlight#1@(4,5) | sell belt_normal@(5,4) | buy proc_spotlight#2@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#1->2 | repair belt@(4,4)N | buy proc_cumin#0@(4,4) | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(3,4)N | repair belt@(1,4)N | repair belt@(6,1)N | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=8
+  - W21 merge-buy proc_spotlight#3->2 | buy belt_turbo#2@(3,4) | buy proc_mallet#1@(1,4) | buy stove_hotpot#0@(4,5) | refresh-free | merge-buy belt_turbo#1->2 | repair belt@(3,4)N | buy proc_cat#2@(3,4) | refresh-paid | merge-buy proc_cat#3->2 | repair belt@(3,4)N | buy proc_ice#1@(3,4) | refresh-paid | buy proc_fryer#1@(6,1) | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=5
+  - W22 sell proc_cumin@(4,4) | repair belt@(4,4)N | refresh-free | merge-buy stove_hotpot#0->2 | buy stove_bone#1@(4,5) | refresh-paid | buy belt_turbo#1@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W23 sell proc_ice@(3,4) | buy proc_cumin#3@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W24 sell proc_cumin@(3,4) | buy belt_turbo#1@(3,4) | refresh-free | merge-buy belt_turbo#3->2 | repair belt@(4,4)N | buy proc_cat#1@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+- S1 seed=1 outcome=victory failWave=- gold=1396 hp=58.75
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#0@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#1->2 | repair dir stove_baozi@(2,3)->N | buy stove_baozi#3@(3,3) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,4) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-free | lock proc_cumin#2 :: wok=0 rain=0 refresh=1
+  - W4 merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(4,5) | refresh-free | buy stove_xiaolong#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | merge-buy stove_baozi#3->3 | refresh-free | buy proc_flame#2@(3,4) | buy belt_turbo#3@(3,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#1->2 | repair dir belt_normal@(4,4)->N | buy proc_cumin#0@(2,4) | buy stove_baozi#3@(3,5) | belt@(3,4)N | buy srv_runner#2@(2,0) | refresh-free | buy proc_cumin#2@(3,4) | buy stove_baozi#3@(4,5) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | lock stove_baozi#1 :: wok=1 rain=0 refresh=2
+  - W7 merge-buy stove_baozi#1->2 | buy proc_cumin#3@(3,4) | buy proc_flame#0@(2,3) | buy portal#2@(2,2) | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir stove_xiaolong@(1,5)->N | repair dir portal@(0,1)->E | refresh-free | merge-buy srv_runner#0->2 | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair dir portal@(0,1)->N | repair dir stove_baozi@(3,5)->W | repair dir proc_cumin@(3,4)->W | repair dir belt_turbo@(3,3)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->S | buy proc_cumin#3@(2,1) | buy proc_flame#2@(4,4) | refresh-paid | buy srv_runner#0@(3,0) | refresh-paid | lock proc_cumin#2 | lock proc_flame#0 :: wok=1 rain=0 refresh=3
+  - W8 merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair dir stove_baozi@(3,5)->N | repair dir proc_flame@(3,1)->N | repair dir stove_baozi@(2,5)->E | repair dir belt_normal@(4,2)->N | merge-buy proc_flame#0->2 | repair dir belt_normal@(5,4)->N | buy stove_bone#3@(4,5) | belt@(4,4)N | buy proc_flame#1@(3,4) | refresh-free | buy proc_cumin#3@(4,4) | buy stove_baozi#1@(5,5) | refresh-paid | buy srv_runner#3@(2,0) | buy proc_ice#1@(4,3) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W9 buy stove_baozi#2@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy proc_ice#0@(4,2) | buy srv_frisbee#3@(4,0) | refresh-free | merge-buy stove_baozi#2->2 | buy proc_fryer#0@(4,1) | buy stove_bone#3@(5,5) | buy proc_flame#1@(1,4) | refresh-paid | merge-buy srv_runner#0->2 | repair dir stove_baozi@(3,2)->S | repair dir proc_flame@(3,1)->S | buy proc_fryer#1@(1,3) | refresh-paid | lock proc_flame#1 | lock proc_flame#2 :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_flame#1->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair belt@(2,3)N | repair belt@(1,4)N | buy proc_flame#2@(3,4) | buy proc_flame#3@(2,4) | buy belt_turbo#0@(2,3) | refresh-free | buy stove_baozi#3@(6,5) | buy srv_runner#0@(3,0) | refresh-paid | buy srv_sniper#3@(2,0) | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(3,4)N | lock proc_ice#3 :: wok=2 rain=1 refresh=3
+  - W11 merge-buy belt_turbo#1->2 | repair belt@(3,3)N | repair dir proc_flame@(3,1)->N | repair dir stove_baozi@(3,2)->N | merge-buy proc_ice#3->2 | repair belt@(4,3)N | buy srv_runner#0@(5,0) | refresh-free | buy proc_flame#2@(3,4) | buy srv_frisbee#0@(6,0) | buy splitter#1@(3,3) | refresh-paid | buy proc_flame#0@(4,3) | buy proc_ice#1@(1,4) | buy proc_stinky#2@(1,2) | refresh-paid | lock proc_flame#1 :: wok=1 rain=0 refresh=3
+  - W12 merge-buy proc_flame#1->2 | repair belt@(3,4)N | buy proc_ice#0@(3,4) | buy splitter#3@(1,1) | refresh-free | buy belt_turbo#2@(5,4) | refresh-paid | merge-buy proc_fryer#2->2 | repair belt@(1,3)N | refresh-paid | buy proc_cumin#2@(5,3) | buy proc_flame#0@(5,2) | refresh-paid | merge-buy srv_runner#0->3 | repair dir stove_baozi@(3,2)->W | repair dir proc_flame@(3,1)->S | merge-buy proc_ice#2->2 | repair belt@(1,4)N :: wok=2 rain=2 refresh=4
+  - W13 merge-buy proc_cumin#3->2 | repair belt@(4,4)N | merge-buy stove_bone#0->2 | buy belt_turbo#1@(4,4) | buy proc_ice#2@(5,1) | refresh-free | merge-buy belt_turbo#0->2 | repair dir belt_normal@(6,4)->N | merge-buy splitter#1->2 | repair dir proc_ice@(3,4)->W | buy proc_spotlight#3@(3,3) | refresh-paid | merge-buy srv_frisbee#2->2 | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=6
+  - W14 buy proc_fryer#1@(6,4) | buy proc_flame#2@(6,3) | buy srv_frisbee#3@(3,0) | buy splitter#0@(6,2) | refresh-free | merge-buy proc_flame#0->3 | repair belt@(2,4)N | repair dir stove_bone@(4,5)->W | repair dir belt_turbo@(4,4)->W | repair dir proc_cumin@(5,3)->N | repair belt@(5,5)W | repair dir stove_baozi@(6,5)->W | repair dir proc_fryer@(6,4)->S | buy srv_frisbee#1@(4,0) | buy proc_stinky#2@(2,4) | buy splitter#3@(5,5) | refresh-paid | lock srv_frisbee#3 | refresh-paid | lock srv_frisbee#1 | refresh-paid :: wok=2 rain=1 refresh=4
+  - W15 merge-buy srv_frisbee#1->2 | buy belt_turbo#0@(6,1) | buy srv_frisbee#3@(4,0) | refresh-free | buy belt_turbo#2@(1,4) | buy srv_runner#0@(5,0) | refresh-paid | merge-buy belt_turbo#0->3 | repair belt@(2,3)N | repair belt@(1,4)N | buy srv_runner#2@(6,0) | refresh-paid | buy proc_ice#0@(2,3) | buy proc_cat#2@(1,4) | refresh-paid | refresh-paid | lock portal#0 | refresh-paid | lock portal#2 :: wok=2 rain=1 refresh=6
+  - W16 merge-buy portal#0->2 | repair dir proc_flame@(3,1)->N | repair dir stove_baozi@(3,2)->N | repair belt@(2,2)N | repair dir portal@(4,4)->S | repair belt@(0,1)N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy portal#2@(2,2) | repair portal#154 role/dir | repair belt@(4,4)N | repair dir stove_bone@(4,5)->N | buy proc_cat#3@(4,4) | refresh-free | buy proc_fryer#1@(0,5) | refresh-paid | merge-buy proc_ice#3->3 | repair belt@(3,4)N | repair belt@(2,3)N | repair dir proc_flame@(5,2)->N | refresh-paid | refresh-paid | refresh-paid | buy proc_cumin#1@(0,4) | refresh-paid :: wok=1 rain=1 refresh=6
+  - W17 buy proc_flame#0@(0,3) | buy proc_flame#3@(0,2) | sell belt_normal@(1,3) | repair belt@(1,3)N | refresh-free | merge-buy proc_fryer#3->2 | merge-buy proc_flame#2->2 | repair belt@(0,3)N | buy portal#1@(0,3) | repair belt@(5,4)N | buy proc_mallet#0@(5,4) | refresh-paid | merge-buy portal#3->3 | repair belt@(2,2)N | repair dir stove_baozi@(2,5)->N | repair belt@(4,3)N | repair belt@(0,3)N | merge-buy proc_stinky#0->2 | repair belt@(1,2)N | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=6
+  - W18 buy portal#0@(2,3) | repair portal#180 role/dir | buy stove_baozi#1@(0,5) | buy proc_ice#3@(2,2) | refresh-free | buy proc_cumin#0@(4,3) | merge-buy proc_cumin#1->2 | repair belt@(0,4)N | buy proc_ice#3@(0,4) | refresh-paid | merge-buy stove_baozi#3->3 | merge-buy proc_ice#1->2 | buy stove_xiaolong#0@(3,5) | buy proc_ice#2@(0,3) | refresh-paid | buy stove_bone#2@(0,5) | belt@(0,4)N | refresh-paid | refresh-paid | merge-buy srv_runner#0->2 | lock splitter#1 :: wok=1 rain=0 refresh=5
+  - W19 merge-buy splitter#1->2 | buy proc_cumin#3@(0,4) | buy proc_spotlight#0@(5,5) | buy srv_runner#2@(6,0) | refresh-free | merge-buy proc_cat#3->2 | repair belt@(1,4)N | buy proc_mallet#0@(0,1) | merge-buy proc_mallet#2->2 | repair belt@(5,4)N | refresh-paid | merge-buy stove_xiaolong#0->2 | repair dir stove_xiaolong@(6,3)->S | buy proc_flame#3@(5,4) | buy belt_turbo#2@(3,4) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W20 buy stove_bone#3@(3,5) | buy proc_stinky#2@(1,4) | buy stove_hotpot#1@(1,5) | refresh-free | buy proc_fryer#3@(1,3) | buy proc_flame#1@(1,2) | buy portal#2@(6,5) | refresh-paid | refresh-paid | merge-buy stove_bone#2->2 | merge-buy portal#0->2 :: wok=1 rain=0 refresh=3
+  - W21 merge-buy proc_spotlight#2->2 | buy proc_fryer#3@(5,5) | buy stove_hotpot#0@(6,5) | refresh-free | sell proc_cumin@(0,4) | buy portal#2@(0,4) | repair belt@(2,3)N | repair portal#220 role/dir | buy proc_cat#1@(2,3) | refresh-paid | merge-buy proc_fryer#1->3 | repair belt@(4,2)N | repair belt@(1,3)N | buy splitter#3@(4,2) | refresh-paid | buy portal#1@(1,3) | repair dir proc_flame@(1,2)->S | refresh-paid :: wok=1 rain=0 refresh=4
+  - W22 merge-buy stove_hotpot#0->2 | buy proc_cumin#1@(5,5) | buy splitter#2@(6,5) | refresh-free | merge-buy portal#2->2 | repair belt@(1,3)N | buy proc_ice#1@(1,3) | buy stove_hotpot#0@(3,5) | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(1,3)N | buy proc_stinky#2@(1,3) | refresh-paid | merge-buy proc_stinky#3->2 | repair belt@(1,4)N | buy proc_fryer#0@(1,4) | refresh-paid | refresh-paid | lock proc_flame#3 | refresh-paid | lock proc_flame#1 | lock proc_flame#2 :: wok=1 rain=0 refresh=6
+  - W23 merge-buy proc_flame#1->2 | repair belt@(5,4)N | buy proc_flame#2@(5,4) | refresh-free | refresh-paid | merge-buy splitter#0->3 | repair belt@(4,2)N | buy proc_flame#3@(4,2) | refresh-paid | buy stove_hotpot#0@(6,5) | belt@(6,2)N | refresh-paid | refresh-paid | buy splitter#0@(6,2) | refresh-paid | merge-buy proc_flame#0->3 | repair belt@(4,2)N | repair belt@(1,2)N | repair belt@(5,4)N | refresh-paid | sell belt_normal@(4,2) | buy proc_spotlight#0@(4,2) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W24 buy portal#3@(5,4) | repair dir stove_xiaolong@(6,3)->N | buy splitter#2@(1,2) | sell proc_cumin@(5,5) | buy proc_spotlight#1@(5,5) | refresh-free | merge-buy proc_spotlight#1->2 | buy proc_cumin#3@(5,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy stove_hotpot#1->2 | buy proc_cumin#3@(6,5) | refresh-paid | merge-buy proc_cumin#2->3 | repair belt@(4,3)N | buy portal#0@(4,3) | repair portal#173 role/dir | repair dir portal@(6,4)->N | refresh-paid | buy proc_flame#2@(6,5) | refresh-paid | merge-buy splitter#0->2 | repair belt@(6,2)N | buy proc_flame#3@(6,2) :: wok=1 rain=0 refresh=9
+  - W25 sell belt_turbo@(3,4) | buy proc_fryer#1@(3,4) | refresh-free | merge-buy proc_fryer#2->2 | repair belt@(3,4)N | buy splitter#0@(3,4) | refresh-paid | refresh-paid | merge-buy proc_flame#0->2 | buy proc_mallet#2@(6,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy portal#0->3 | repair belt@(4,3)N | repair portal#220 role/dir | buy proc_fryer#3@(4,3) | buy proc_spotlight#1@(5,5) | repair belt@(5,4)N | refresh-paid | buy splitter#0@(5,4) :: wok=2 rain=0 refresh=9
+  - W26 merge-buy splitter#1->2 | repair belt@(5,4)N | buy portal#0@(5,4) | repair portal#289 role/dir | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S1 seed=42 outcome=victory failWave=- gold=1979 hp=94
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | merge-buy proc_cumin#1->2 | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | repair dir stove_baozi@(2,5)->N | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,4) | buy stove_baozi#1@(3,5) | refresh-free | refresh-paid | buy proc_cumin#3@(2,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy stove_xiaolong#2@(2,5) | refresh-free | buy stove_baozi#2@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(3,4)N :: wok=0 rain=0 refresh=2
+  - W5 buy stove_baozi#1@(4,5) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy proc_flame#0@(3,4) | refresh-free | merge-buy stove_baozi#0->3 | refresh-paid | refresh-paid | lock proc_flame#2 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#2->2 | repair dir belt_normal@(4,4)->N | move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy proc_cumin#1@(3,4) | buy srv_catapult#3@(2,0) | buy splitter#0@(3,3) | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->N | refresh-free | refresh-paid :: wok=1 rain=0 refresh=2
+  - W7 buy stove_baozi#3@(4,5) | buy proc_flame#1@(2,3) | buy proc_flame#2@(2,2) | buy belt_turbo#0@(2,1) | refresh-free | buy proc_cumin#2@(4,4) | buy srv_runner#0@(4,0) | merge-buy srv_runner#1->2 | repair dir belt_turbo@(2,1)->N | repair dir proc_flame@(3,1)->W | buy srv_runner#3@(3,0) | refresh-paid | merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair belt@(2,4)N | repair dir stove_baozi@(4,5)->W | buy srv_runner#1@(4,0) | refresh-paid :: wok=1 rain=1 refresh=3
+  - W8 merge-buy srv_runner#2->2 | buy stove_baozi#1@(1,5) | buy srv_runner#3@(3,0) | buy proc_stinky#0@(3,4) | refresh-free | buy proc_cumin#2@(3,2) | buy proc_cumin#3@(2,4) | buy proc_fryer#1@(4,3) | buy srv_frisbee#0@(4,0) | refresh-paid | merge-buy stove_baozi#0->2 | lock proc_flame#1 | lock proc_flame#2 | refresh-paid :: wok=1 rain=0 refresh=3
+  - W9 merge-buy proc_flame#1->2 | repair belt@(2,3)N | buy stove_baozi#0@(4,5) | belt@(4,4)N | buy stove_xiaolong#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy proc_flame#2@(2,3) | refresh-free | buy proc_flame#0@(4,4) | buy srv_runner#3@(5,0) | refresh-paid | buy stove_baozi#0@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | buy stove_hotpot#3@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | repair dir stove_hotpot@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W :: wok=0 rain=0 refresh=2
+  - W10 merge-buy proc_cumin#1->2 | repair belt@(2,4)N | buy proc_cumin#3@(2,4) | buy srv_catapult#0@(6,0) | buy portal#2@(4,2) | refresh-free | merge-buy proc_flame#0->3 | repair belt@(2,3)N | repair belt@(2,2)N | repair belt@(4,4)N | merge-buy srv_runner#2->3 | buy proc_ice#1@(2,3) | refresh-paid | buy proc_cumin#2@(2,2) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W11 buy proc_flame#1@(4,4) | buy srv_runner#2@(3,0) | buy srv_runner#3@(1,0) | buy srv_frisbee#0@(5,0) | refresh-free | merge-buy stove_baozi#3->2 | repair dir stove_xiaolong@(5,5)->N | buy proc_ice#1@(4,1) | buy proc_mallet#0@(1,4) | refresh-paid | merge-buy stove_xiaolong#2->2 | repair dir stove_hotpot@(6,5)->N | merge-buy srv_runner#0->2 | buy stove_baozi#1@(4,5) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(2,4)N | refresh-paid :: wok=0 rain=0 refresh=4
+  - W12 buy stove_xiaolong#1@(5,5) | buy belt_turbo#3@(2,4) | buy srv_runner#2@(3,0) | buy proc_mallet#0@(1,3) | refresh-free | buy proc_cumin#2@(1,2) | buy splitter#1@(1,1) | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(2,4)N | merge-buy splitter#0->2 | repair belt@(3,3)N | buy proc_cumin#1@(3,3) | buy proc_flame#3@(2,4) | refresh-paid | merge-buy proc_cumin#1->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(2,2)N | lock portal#3 | refresh-paid | lock portal#2 | lock proc_ice#1 | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W13 merge-buy portal#2->2 | repair belt@(4,2)N | merge-buy proc_ice#1->2 | repair belt@(2,3)N | buy portal#3@(3,3) | refresh-free | merge-buy proc_flame#0->2 | repair belt@(2,4)N | repair belt@(4,4)N | refresh-paid | refresh-paid | buy splitter#0@(3,2) | refresh-paid | refresh-paid | buy proc_stinky#0@(2,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W14 buy proc_cumin#1@(2,3) | buy proc_flame#2@(2,2) | buy proc_flame#3@(4,4) | refresh-free | merge-buy proc_flame#0->2 | repair belt@(4,4)N | merge-buy srv_catapult#3->2 | repair dir proc_flame@(6,1)->W | merge-buy proc_mallet#2->2 | repair belt@(1,4)N | refresh-paid | buy proc_fryer#0@(4,4) | buy proc_ice#2@(4,2) | refresh-paid | merge-buy srv_frisbee#1->2 | buy srv_sniper#0@(5,0) | buy srv_frisbee#3@(6,0) | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(4,4)N | buy proc_cumin#0@(4,4) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(4,4)N :: wok=1 rain=0 refresh=5
+  - W15 merge-buy proc_stinky#2->2 | repair belt@(3,4)N | sell belt_normal@(5,4) | repair belt@(5,4)N | refresh-free | buy belt_turbo#1@(4,4) | refresh-paid | buy splitter#0@(1,4) | buy proc_mallet#1@(5,4) | refresh-paid | buy portal#1@(5,3) | repair portal#130 role/dir | buy proc_mallet#0@(5,2) | refresh-paid | refresh-paid | buy belt_turbo#0@(5,1) | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(4,4)N | lock splitter#0 :: wok=0 rain=0 refresh=6
+  - W16 merge-buy splitter#0->2 | repair belt@(1,4)N | merge-buy proc_mallet#2->2 | repair belt@(5,4)N | refresh-free | buy proc_cat#2@(4,4) | sell belt_normal@(0,4) | repair belt@(0,4)N | refresh-paid | buy proc_flame#1@(1,4) | refresh-paid | refresh-paid | buy proc_cumin#2@(5,4) | buy proc_flame#1@(0,4) | buy proc_ice#3@(0,3) | refresh-paid | merge-buy proc_ice#1->2 | repair belt@(0,3)N | buy proc_ice#2@(0,3) | refresh-paid | buy belt_turbo#3@(0,2) :: wok=1 rain=0 refresh=6
+  - W17 merge-buy proc_flame#3->3 | repair belt@(2,2)N | repair belt@(1,4)N | repair belt@(0,4)N | buy belt_turbo#2@(2,2) | refresh-free | merge-buy belt_turbo#0->3 | repair belt@(2,2)N | repair belt@(0,2)N | repair dir proc_flame@(6,1)->N | buy proc_cumin#2@(2,2) | buy proc_fryer#1@(1,4) | refresh-paid | buy proc_fryer#3@(0,4) | buy proc_flame#1@(0,2) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-paid | buy splitter#0@(6,4) | buy proc_stinky#2@(6,3) | buy proc_mallet#3@(6,2) | refresh-paid | buy proc_flame#3@(3,4) | buy proc_ice#0@(5,1) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(5,4)N | merge-buy proc_ice#3->3 | repair belt@(4,2)N | repair belt@(0,3)N | buy belt_turbo#1@(4,2) | buy belt_turbo#2@(5,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W18 merge-buy proc_flame#2->2 | repair belt@(3,4)N | repair belt@(0,2)N | buy proc_ice#1@(0,3) | sell belt_normal@(3,4) | buy proc_spotlight#3@(3,4) | refresh-free | buy splitter#2@(0,2) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(1,4)N | refresh-paid | buy proc_fryer#3@(1,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W19 sell belt_turbo@(4,2) | buy proc_spotlight#2@(4,2) | repair dir proc_mallet@(5,2)->N | refresh-free | refresh-paid | merge-buy proc_spotlight#0->2 | repair belt@(3,4)N | buy proc_flame#1@(3,4) | refresh-paid | refresh-paid | merge-buy splitter#3->3 | repair belt@(3,2)N | repair belt@(0,2)N | repair belt@(6,4)N | buy proc_flame#2@(3,2) | refresh-paid | buy proc_cumin#2@(0,2) | buy belt_turbo#0@(6,4) | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 sell proc_cumin@(0,2) | buy proc_spotlight#1@(0,2) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(3,4)N | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(6,4)N | buy proc_cumin#1@(6,4) | buy proc_cat#0@(3,4) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W21 merge-buy proc_cat#3->2 | repair belt@(4,4)N | buy proc_ice#2@(4,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(4,4)N | sell belt_normal@(4,4) | buy proc_spotlight#0@(4,4) | refresh-paid | refresh-paid | merge-buy proc_spotlight#2->2 | repair belt@(4,4)N | refresh-paid | buy proc_mallet#3@(4,4) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W22 sell proc_cumin@(6,4) | buy proc_flame#0@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W23 merge-buy proc_mallet#3->3 | repair belt@(4,4)N | repair belt@(1,3)N | buy proc_flame#1@(1,3) | buy splitter#0@(4,4) | sell proc_flame@(6,4) | repair belt@(6,4)N | refresh-free | refresh-paid | merge-buy portal#3->2 | repair belt@(5,3)N | buy splitter#0@(5,3) | repair dir proc_stinky@(6,3)->N | merge-buy splitter#2->2 | repair belt@(4,4)N | refresh-paid | buy proc_cumin#0@(6,4) | buy splitter#1@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 sell proc_cumin@(6,4) | buy proc_mallet#0@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 sell proc_flame@(1,3) | repair belt@(1,3)N | refresh-free | buy proc_flame#3@(1,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_flame@(1,3) | buy proc_cumin#2@(1,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 sell proc_cumin@(1,3) | buy proc_fryer#0@(1,3) | refresh-free | refresh-paid | merge-buy proc_fryer#0->3 | repair belt@(1,4)N | repair belt@(0,4)N | merge-buy portal#3->3 | repair belt@(3,3)N | repair belt@(6,2)N | buy proc_cumin#1@(3,3) | refresh-paid | refresh-paid | buy portal#1@(1,4) | repair portal#313 role/dir | buy proc_stinky#3@(6,2) | refresh-paid | buy portal#0@(0,4) | repair dir proc_ice@(0,3)->S | merge-buy portal#3->2 | repair belt@(0,4)N | buy splitter#1@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#0->2 | repair belt@(4,4)N | buy proc_fryer#1@(4,4) :: wok=0 rain=0 refresh=9
+  - W28 merge-buy proc_stinky#3->2 | repair belt@(6,3)N | buy proc_fryer#2@(6,3) | refresh-free | refresh-paid | sell proc_cumin@(3,3) | buy proc_spotlight#3@(3,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#3->2 | repair belt@(4,4)N | buy portal#2@(4,4) | repair belt@(1,4)N | buy proc_mallet#1@(1,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 merge-buy proc_mallet#2->2 | repair belt@(6,4)N | buy splitter#0@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S1 seed=2026 outcome=victory failWave=- gold=868 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | refresh-free | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy stove_baozi#1->2 | buy proc_fryer#0@(2,4) | refresh-free | merge-buy proc_cumin#0->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy stove_baozi#2@(3,5) | buy proc_flame#1@(2,3) | refresh-free | buy stove_xiaolong#2@(2,5) | buy belt_turbo#0@(2,2) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#2@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | refresh-free | merge-buy stove_baozi#0->2 | buy proc_cumin#1@(2,1) | buy proc_cumin#3@(4,4) | refresh-paid | merge-buy proc_cumin#2->2 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#2->2 | repair dir stove_xiaolong@(2,5)->E | repair dir proc_fryer@(2,4)->E | buy proc_spotlight#0@(2,3) | buy srv_runner#1@(2,0) | buy proc_ice#3@(4,3) | refresh-free | buy proc_cumin#2@(4,2) | refresh-paid | lock srv_runner#1 :: wok=1 rain=0 refresh=2
+  - W7 merge-buy srv_runner#1->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_cumin@(2,1)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy srv_runner#3@(3,0) | buy srv_frisbee#0@(2,0) | buy srv_frisbee#2@(4,0) | refresh-free | merge-buy srv_frisbee#3->2 | buy stove_xiaolong#0@(4,5) | belt@(4,4)N | buy srv_runner#2@(2,0) | refresh-paid | lock srv_runner#3 :: wok=1 rain=0 refresh=2
+  - W8 merge-buy srv_runner#3->2 | buy srv_sniper#2@(3,0) | buy srv_catapult#0@(4,0) | buy srv_frisbee#1@(5,0) | refresh-free | merge-buy belt_turbo#0->2 | repair belt@(3,4)N | repair belt@(2,2)N | buy proc_cumin#1@(3,4) | merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair belt@(3,2)N :: wok=1 rain=0 refresh=1
+  - W9 merge-buy stove_xiaolong#2->2 | buy stove_baozi#0@(4,5) | belt@(4,2)N | buy proc_spotlight#1@(5,5) | repair belt@(5,4)N | repair belt@(5,3)N | repair belt@(5,2)N | buy proc_ice#3@(3,4) | refresh-free | buy stove_baozi#0@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy proc_flame#2@(3,2) | buy srv_runner#1@(6,0) | refresh-paid | merge-buy stove_baozi#3->3 | repair dir stove_xiaolong@(2,5)->N | refresh-paid :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_ice#3->2 | move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy stove_baozi#2@(4,5) | buy proc_stinky#0@(3,4) | refresh-free | merge-buy proc_spotlight#0->2 | buy proc_ice#2@(3,3) | refresh-paid | buy proc_cumin#1@(2,2) | buy belt_turbo#0@(4,4) | refresh-paid | buy stove_baozi#2@(5,5) | refresh-paid :: wok=1 rain=1 refresh=4
+  - W11 buy proc_fryer#1@(4,2) | merge-buy proc_fryer#3->2 | repair belt@(2,4)N | buy proc_ice#0@(4,1) | buy proc_mallet#2@(1,5) | refresh-free | buy proc_fryer#0@(1,4) | buy proc_fryer#2@(1,3) | buy proc_stinky#3@(1,2) | refresh-paid | lock proc_ice#3 | refresh-paid | refresh-paid | lock proc_ice#0 :: wok=1 rain=1 refresh=4
+  - W12 merge-buy proc_ice#0->2 | repair belt@(3,3)N | buy proc_ice#3@(3,3) | buy splitter#2@(1,1) | refresh-free | buy proc_ice#1@(5,4) | refresh-paid | buy proc_cumin#1@(5,3) | buy splitter#2@(5,2) | repair dir belt_normal@(6,2)->N | refresh-paid | merge-buy stove_baozi#2->2 | merge-buy splitter#1->2 | repair belt@(5,2)N | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(5,3)N :: wok=1 rain=1 refresh=4
+  - W13 buy proc_cumin#1@(5,3) | buy proc_flame#3@(5,2) | buy belt_turbo#0@(0,5) | buy portal#2@(0,4) | refresh-free | merge-buy proc_flame#2->2 | repair belt@(5,2)N | merge-buy proc_ice#1->3 | repair belt@(3,3)N | repair belt@(4,3)N | repair belt@(5,4)N | buy proc_cumin#3@(3,3) | refresh-paid | buy stove_baozi#1@(6,5) | buy proc_ice#2@(4,3) | buy proc_mallet#3@(5,4) | refresh-paid | lock proc_fryer#3 | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(5,3)N :: wok=1 rain=0 refresh=4
+  - W14 merge-buy proc_fryer#3->2 | repair belt@(1,4)N | buy proc_flame#2@(5,3) | refresh-free | buy proc_flame#2@(5,2) | refresh-paid | refresh-paid | buy splitter#2@(0,3) | refresh-paid | merge-buy portal#2->2 | repair belt@(0,4)N | buy stove_xiaolong#0@(5,5) | buy proc_ice#1@(0,4) | refresh-paid | merge-buy proc_ice#1->2 :: wok=1 rain=0 refresh=5
+  - W15 repair belt@(0,4)N | merge-buy proc_flame#1->3 | repair belt@(3,2)N | repair belt@(5,3)N | repair belt@(5,2)N | buy proc_cumin#0@(3,2) | refresh-free | sell belt_normal@(0,2) | repair belt@(0,2)N | refresh-paid | buy splitter#3@(5,3) | repair dir belt_normal@(6,3)->N | refresh-paid | buy proc_fryer#2@(5,2) | refresh-paid | refresh-paid | buy proc_fryer#1@(0,4) | merge-buy proc_fryer#2->3 | repair belt@(1,3)N | repair belt@(0,4)N | refresh-paid | buy proc_fryer#2@(0,4) :: wok=1 rain=0 refresh=6
+  - W16 merge-buy proc_mallet#0->2 | repair belt@(5,4)N | buy portal#2@(5,4) | repair dir belt_normal@(6,4)->N | buy stove_hotpot#1@(1,5) | refresh-free | merge-buy splitter#2->2 | repair belt@(5,3)N | buy portal#1@(5,3) | repair portal#155 role/dir | refresh-paid | merge-buy belt_turbo#0->2 | buy stove_bone#3@(0,5) | buy proc_flame#2@(0,2) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W17 refresh-free | buy proc_fryer#1@(0,1) | buy proc_flame#0@(6,4) | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(1,2)N | buy proc_mallet#1@(6,3) | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(0,4)N | buy belt_turbo#3@(0,4) | buy proc_ice#2@(6,2) | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(6,4)N | buy proc_cumin#0@(6,4) | buy splitter#3@(6,1) | refresh-paid | merge-buy proc_cumin#1->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(6,4)N :: wok=1 rain=0 refresh=5
+  - W18 refresh-free | buy proc_cat#3@(3,3) | sell belt_normal@(2,4) | repair belt@(2,4)N | refresh-paid | buy proc_mallet#3@(3,2) | refresh-paid | buy proc_cumin#0@(2,4) | buy proc_fryer#1@(1,4) | buy belt_turbo#3@(1,3) | refresh-paid | buy proc_cumin#3@(1,2) | buy proc_stinky#2@(6,4) | refresh-paid | refresh-paid | lock portal#2 :: wok=1 rain=0 refresh=6
+  - W19 sell proc_cumin@(2,4) | buy proc_spotlight#1@(2,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W20 sell proc_cumin@(1,2) | buy proc_spotlight#1@(1,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_spotlight#1->2 | repair belt@(2,4)N | buy proc_fryer#2@(2,4) | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(6,3)N | buy proc_cumin#1@(6,3) | refresh-paid | refresh-paid | merge-buy proc_fryer#2->2 | repair belt@(2,4)N | buy splitter#1@(2,4) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W21 merge-buy splitter#2->3 | repair belt@(2,4)N | repair belt@(0,3)N | repair belt@(6,1)N | buy proc_cumin#3@(0,3) | refresh-free | buy proc_ice#1@(6,1) | sell belt_normal@(2,4) | buy proc_spotlight#3@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(6,2)N | buy proc_fryer#2@(6,2) :: wok=1 rain=0 refresh=9
+  - W22 refresh-free | sell proc_cumin@(6,3) | buy proc_stinky#3@(6,3) | refresh-paid | merge-buy belt_turbo#3->3 | repair belt@(4,4)N | repair belt@(1,3)N | repair belt@(0,4)N | buy proc_fryer#0@(4,4) | refresh-paid | buy proc_cumin#2@(0,4) | buy proc_ice#1@(1,3) | refresh-paid | merge-buy proc_fryer#1->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(6,2)N | refresh-paid | buy proc_flame#2@(4,4) | buy belt_turbo#0@(6,2) | buy belt_turbo#1@(1,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(0,4)N | buy proc_cumin#3@(0,4) | refresh-paid :: wok=1 rain=0 refresh=9
+  - W23 merge-buy belt_turbo#2->2 | repair belt@(1,4)N | buy proc_flame#3@(1,4) | refresh-free | sell proc_cumin@(0,4) | repair belt@(0,4)N | refresh-paid | buy proc_cumin#2@(0,4) | refresh-paid | merge-buy proc_flame#3->2 | repair belt@(1,4)N | refresh-paid | merge-buy proc_stinky#1->2 | repair belt@(6,4)N | buy proc_mallet#3@(6,4) | refresh-paid | buy proc_ice#0@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | merge-buy proc_ice#2->3 | repair belt@(4,3)N | repair belt@(1,4)N | repair belt@(1,3)N | sell belt_normal@(4,3) | buy proc_spotlight#0@(4,3) | refresh-paid | merge-buy proc_spotlight#0->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair belt@(4,3)N | buy proc_flame#3@(2,4) | buy proc_cat#1@(2,3) | refresh-paid | buy proc_ice#0@(4,3) | refresh-paid | lock proc_cat#0 | buy proc_flame#3@(1,4) | refresh-paid | buy belt_turbo#3@(1,3) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=7
+  - W25 merge-buy proc_flame#3->3 | repair belt@(2,4)N | repair belt@(4,4)N | repair belt@(1,4)N | merge-buy proc_cat#0->2 | repair belt@(3,3)N | buy proc_cat#1@(3,3) | sell belt_normal@(2,4) | repair belt@(2,4)N | refresh-free | refresh-paid | buy proc_cat#3@(2,4) | refresh-paid | buy proc_stinky#1@(4,4) | refresh-paid | merge-buy proc_cat#3->2 | repair belt@(2,4)N | refresh-paid | buy belt_turbo#2@(2,4) | refresh-paid | refresh-paid | lock portal#3 | refresh-paid :: wok=1 rain=0 refresh=8
+  - W26 buy proc_flame#2@(1,4) | sell proc_cumin@(0,4) | buy proc_ice#0@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(0,4)N | buy proc_flame#0@(0,4) | refresh-paid | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(1,3)N | buy splitter#1@(1,3) | refresh-paid :: wok=1 rain=0 refresh=9
+  - W27 refresh-free | sell proc_flame@(1,4) | buy proc_ice#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W28 sell proc_flame@(0,4) | buy proc_cumin#2@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | sell proc_cumin@(0,4) | buy proc_cumin#2@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W30 sell proc_cumin@(0,4) | repair belt@(0,4)N | refresh-free | refresh-paid | buy proc_cat#3@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S2 seed=20261226 outcome=victory failWave=- gold=930 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair belt@(3,3)N | refresh-free | lock proc_cumin#2 | lock proc_cumin#3 :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | merge-buy proc_cumin#2->2 | repair dir stove_baozi@(2,5)->N | buy proc_cumin#3@(3,4) | buy srv_frisbee#0@(2,0) | refresh-free | buy proc_cumin#1@(3,3) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy proc_ice#0@(2,4) | refresh-free | merge-buy proc_cumin#3->2 | buy proc_flame#0@(2,3) | buy stove_baozi#2@(3,5) | belt@(3,4)N | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_stinky#0@(3,4) | buy proc_stinky#3@(2,2) | buy proc_cumin#1@(2,1) | buy proc_cumin#2@(4,5) | repair dir proc_cumin@(4,5)->W | refresh-free | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N :: wok=0 rain=0 refresh=1
+  - W6 merge-buy proc_flame#2->2 | repair belt@(2,3)N | buy proc_cumin#0@(3,3) | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy stove_xiaolong#1@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_xiaolong@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#2 :: wok=1 rain=0 refresh=1
+  - W7 merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,2) | buy stove_baozi#2@(4,5) | buy srv_frisbee#1@(4,0) | refresh-free | merge-buy srv_frisbee#1->2 | buy srv_runner#3@(2,0) | refresh-paid | buy proc_flame#1@(2,3) | buy stove_baozi#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(3,3)N | repair belt@(3,2)N :: wok=1 rain=1 refresh=3
+  - W8 buy proc_ice#1@(3,3) | buy proc_cumin#3@(3,2) | buy proc_fryer#0@(4,4) | buy srv_catapult#2@(4,0) | refresh-free | merge-buy proc_stinky#0->2 | repair belt@(3,4)N | buy proc_cumin#3@(3,4) | buy belt_turbo#1@(4,3) | refresh-paid | merge-buy stove_baozi#3->3 :: wok=1 rain=0 refresh=2
+  - W9 merge-buy proc_cumin#0->2 | repair dir proc_fryer@(4,4)->N | merge-buy srv_runner#3->2 | repair dir belt_normal@(4,1)->N | repair dir proc_flame@(3,1)->E | buy belt_turbo#2@(4,2) | buy srv_frisbee#1@(3,0) | refresh-free | buy stove_hotpot#1@(3,5) | belt@(3,4)N | buy proc_cumin#2@(3,4) | buy stove_baozi#0@(4,5) | buy proc_spotlight#3@(5,5) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=3
+  - W10 buy proc_flame#2@(4,1) | buy proc_cumin#3@(1,4) | buy srv_frisbee#0@(2,0) | buy proc_spotlight#1@(0,5) | repair belt@(0,4)N | repair belt@(0,3)N | repair belt@(0,2)N | refresh-free | merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(3,2)N | buy proc_stinky#0@(3,4) | refresh-paid | merge-buy srv_frisbee#1->2 | refresh-paid | lock proc_flame#1 | lock proc_ice#2 :: wok=1 rain=0 refresh=3
+  - W11 merge-buy proc_flame#1->2 | repair belt@(2,3)N | merge-buy proc_ice#2->2 | repair belt@(2,4)N | buy srv_runner#3@(3,0) | buy srv_catapult#0@(5,0) | refresh-free | buy srv_frisbee#3@(6,0) | refresh-paid | buy proc_flame#0@(3,2) | buy proc_cumin#3@(2,4) | refresh-paid | refresh-paid | buy proc_stinky#3@(2,3) | refresh-paid | lock proc_stinky#0 | lock proc_spotlight#3 | refresh-paid :: wok=1 rain=0 refresh=6
+  - W12 merge-buy proc_stinky#0->2 | repair belt@(3,4)N | repair belt@(2,3)N | merge-buy proc_spotlight#3->2 | buy stove_xiaolong#2@(5,5) | buy stove_bone#1@(0,5) | refresh-free | merge-buy stove_xiaolong#2->2 | buy stove_baozi#1@(5,5) | refresh-paid | buy proc_ice#2@(3,4) | refresh-paid | refresh-paid | refresh-paid | lock belt_turbo#1 | lock belt_turbo#2 :: wok=0 rain=0 refresh=5
+  - W13 merge-buy belt_turbo#1->2 | repair belt@(4,3)N | buy proc_cumin#3@(2,3) | buy belt_turbo#2@(4,3) | buy proc_spotlight#0@(1,4) | refresh-free | buy proc_spotlight#3@(6,5) | repair belt@(6,4)N | repair belt@(6,3)N | refresh-paid | buy proc_fryer#0@(1,3) | buy splitter#3@(1,2) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(2,4)N :: wok=0 rain=0 refresh=3
+  - W14 merge-buy stove_baozi#2->2 | merge-buy proc_spotlight#3->2 | buy stove_xiaolong#0@(5,5) | refresh-free | buy proc_ice#3@(2,4) | buy proc_cumin#2@(1,1) | buy belt_turbo#0@(5,4) | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(3,4)N | merge-buy belt_turbo#2->2 | repair belt@(5,4)N | buy proc_flame#1@(3,4) | refresh-paid | buy proc_cumin#1@(5,4) | refresh-paid | lock srv_catapult#3 :: wok=1 rain=0 refresh=4
+  - W15 merge-buy proc_flame#0->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair dir proc_flame@(3,1)->N | repair dir belt_normal@(5,1)->N | merge-buy srv_catapult#3->2 | repair dir belt_normal@(5,1)->S | buy stove_baozi#2@(6,5) | buy proc_mallet#1@(3,4) | refresh-free | buy proc_mallet#1@(3,2) | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(4,4)N | repair belt@(1,3)N | buy proc_ice#0@(4,4) | buy srv_catapult#2@(5,0) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(5,4)N | lock proc_mallet#1 | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=5
+  - W16 merge-buy proc_mallet#1->2 | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | buy splitter#2@(5,4) | sell belt_normal@(5,3) | refresh-free | buy proc_ice#3@(5,2) | buy proc_cat#0@(5,1) | refresh-paid | buy proc_stinky#3@(0,4) | refresh-paid | buy proc_mallet#0@(0,3) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W17 merge-buy proc_ice#3->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(4,4)N | buy proc_spotlight#1@(5,3) | sell belt_normal@(0,2) | repair belt@(0,2)N | refresh-free | buy proc_stinky#2@(3,3) | buy proc_cumin#0@(2,4) | buy belt_turbo#3@(4,4) | refresh-paid | buy proc_mallet#2@(0,2) | refresh-paid | merge-buy splitter#2->2 | repair belt@(5,4)N | refresh-paid | buy proc_cumin#0@(1,3) | merge-buy proc_cumin#2->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair belt@(1,3)N | refresh-paid | buy proc_ice#1@(2,4) | refresh-paid | buy proc_cumin#0@(2,3) :: wok=1 rain=0 refresh=6
+  - W18 buy proc_flame#3@(1,3) | buy portal#2@(5,4) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | merge-buy belt_turbo#3->3 | repair belt@(3,4)N | repair belt@(4,4)N | repair belt@(4,3)N | refresh-paid | refresh-paid | merge-buy proc_mallet#3->2 | repair belt@(0,3)N | merge-buy portal#0->2 | repair belt@(5,4)N | refresh-paid | buy proc_mallet#2@(3,4) | refresh-paid | buy proc_fryer#0@(4,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W19 buy proc_cumin#0@(4,3) | refresh-free | buy proc_ice#0@(0,3) | buy splitter#3@(5,4) | buy proc_cat#1@(6,4) | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(3,3)N | repair belt@(2,2)N | repair belt@(0,4)N | buy proc_flame#1@(3,3) | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(6,4)N | buy proc_mallet#3@(2,2) | refresh-paid | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(4,3)N | refresh-paid | lock proc_ice#1 :: wok=1 rain=0 refresh=6
+  - W20 merge-buy proc_ice#1->2 | repair belt@(2,4)N | merge-buy proc_mallet#3->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair belt@(2,2)N | buy proc_fryer#0@(3,4) | refresh-free | merge-buy proc_fryer#3->2 | repair belt@(4,4)N | refresh-paid | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-paid | buy belt_turbo#2@(3,2) | buy portal#3@(2,4) | refresh-paid | buy splitter#0@(2,2) | merge-buy splitter#3->2 | repair belt@(5,4)N | refresh-paid | refresh-paid | lock proc_flame#0 | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=8
+  - W21 merge-buy proc_flame#0->2 | repair belt@(1,3)N | buy splitter#1@(4,4) | buy splitter#3@(4,3) | refresh-free | sell belt_normal@(0,4) | buy proc_spotlight#3@(0,4) | refresh-paid | buy proc_fryer#1@(1,3) | refresh-paid | merge-buy splitter#3->3 | repair belt@(2,2)N | repair belt@(4,4)N | repair belt@(4,3)N | refresh-paid | buy proc_stinky#2@(2,2) | refresh-paid | buy proc_ice#2@(4,4) | buy proc_mallet#3@(4,3) | refresh-paid | refresh-paid | buy proc_stinky#1@(5,4) | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W22 merge-buy proc_spotlight#2->3 | repair belt@(1,4)N | repair belt@(5,3)N | repair belt@(0,4)N | buy proc_fryer#0@(5,3) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | refresh-paid | buy proc_ice#1@(0,4) | buy proc_mallet#3@(1,4) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(4,4)N | refresh-paid | merge-buy proc_fryer#0->3 | repair belt@(3,4)N | repair belt@(1,3)N | repair belt@(5,3)N | refresh-paid | merge-buy proc_stinky#1->2 | repair belt@(5,4)N | buy proc_fryer#2@(3,4) | buy proc_cat#0@(4,4) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=8
+  - W23 buy proc_flame#2@(5,4) | buy proc_ice#1@(5,3) | buy splitter#3@(1,3) | repair dir stove_xiaolong@(1,5)->N | refresh-free | buy proc_stinky#0@(6,4) | buy portal#1@(6,3) | repair portal#215 role/dir | sell belt_turbo@(3,2) | repair belt@(3,2)N | refresh-paid | refresh-paid | buy proc_flame#1@(3,2) | refresh-paid | refresh-paid | merge-buy proc_mallet#2->2 | repair belt@(1,4)N | buy proc_cat#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W24 sell proc_flame@(5,4) | buy proc_stinky#0@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(4,4)N | buy splitter#2@(4,4) :: wok=2 rain=1 refresh=9
+  - W25 refresh-free | sell proc_ice@(5,3) | repair belt@(5,3)N | refresh-paid | buy proc_ice#0@(5,3) | refresh-paid | merge-buy proc_stinky#3->2 | repair belt@(6,4)N | buy belt_turbo#2@(6,4) | refresh-paid | refresh-paid | merge-buy splitter#3->2 | repair belt@(4,4)N | buy proc_cumin#1@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W26 refresh-free | sell proc_cumin@(4,4) | buy belt_turbo#0@(4,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(6,4)N | buy proc_ice#1@(6,4) | refresh-paid | refresh-paid | merge-buy proc_ice#2->3 | repair belt@(5,3)N | repair belt@(0,4)N | repair belt@(6,4)N | buy proc_mallet#0@(5,3) | refresh-paid | buy proc_cumin#3@(0,4) | buy belt_turbo#2@(6,4) | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W27 sell proc_cumin@(0,4) | buy proc_spotlight#1@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W28 sell proc_flame@(3,2) | buy proc_ice#0@(3,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W29 sell belt_turbo@(6,4) | buy belt_turbo#1@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | sell proc_ice@(3,2) | buy proc_flame#1@(3,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+- S2 seed=1 outcome=victory failWave=- gold=983 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#0@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#1->2 | repair dir stove_baozi@(2,3)->N | buy stove_baozi#3@(3,3) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,4) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-free | lock proc_cumin#2 :: wok=0 rain=0 refresh=1
+  - W4 merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(4,5) | refresh-free | refresh-paid | buy proc_ice#1@(3,4) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E :: wok=0 rain=0 refresh=2
+  - W5 merge-buy stove_baozi#1->3 | repair dir stove_baozi@(1,5)->N | buy stove_hotpot#3@(3,5) | buy proc_cumin#0@(3,3) | refresh-free | buy stove_baozi#0@(2,5) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W6 buy proc_cumin#3@(2,4) | buy stove_baozi#1@(4,5) | buy srv_frisbee#0@(2,0) | buy srv_runner#2@(4,0) | refresh-free | merge-buy stove_baozi#1->2 | merge-buy srv_runner#0->2 | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | refresh-paid | merge-buy proc_cumin#0->2 | repair dir belt_normal@(4,3)->N | repair dir belt_normal@(4,4)->N | repair dir belt_normal@(1,4)->N :: wok=1 rain=1 refresh=2
+  - W7 repair belt@(3,3)N | repair belt@(2,4)N | buy proc_flame#0@(3,3) | buy belt_turbo#3@(2,4) | buy srv_frisbee#1@(3,0) | buy srv_runner#2@(4,0) | refresh-free | buy proc_ice#2@(2,3) | buy stove_baozi#3@(4,5) | buy srv_runner#0@(1,0) | merge-buy srv_runner#1->2 | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(3,4)N :: wok=1 rain=1 refresh=2
+  - W8 merge-buy srv_frisbee#3->2 | buy proc_ice#0@(3,4) | buy stove_baozi#2@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy stove_xiaolong#1@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | refresh-free | merge-buy proc_flame#1->2 | repair dir stove_hotpot@(3,5)->W | repair dir proc_ice@(3,4)->W | merge-buy stove_baozi#2->2 | buy proc_fryer#0@(2,2) | refresh-paid :: wok=1 rain=1 refresh=2
+  - W9 buy proc_cumin#0@(2,1) | buy stove_baozi#2@(5,5) | buy stove_xiaolong#1@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | merge-buy stove_xiaolong#3->2 | refresh-free | buy proc_ice#2@(4,4) | buy stove_baozi#1@(0,5) | buy splitter#0@(4,3) | repair dir belt_normal@(5,3)->N | buy srv_catapult#3@(3,0) | refresh-paid | merge-buy proc_ice#1->2 | repair dir stove_baozi@(4,5)->W | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->N | lock stove_baozi#2 :: wok=1 rain=0 refresh=2
+  - W10 merge-buy stove_baozi#1->3 | repair dir stove_hotpot@(3,5)->N | move stove stove_baozi (4,5)->(4,5) | belt@(4,4)N | buy stove_baozi#2@(2,5) | buy srv_runner#0@(4,0) | buy stove_xiaolong#3@(5,5) | refresh-free | buy proc_ice#0@(4,4) | buy proc_ice#3@(4,2) | buy proc_fryer#1@(4,1) | refresh-paid | buy proc_spotlight#0@(0,5) | refresh-paid | refresh-paid | lock proc_fryer#1 :: wok=1 rain=1 refresh=4
+  - W11 merge-buy proc_fryer#1->2 | repair dir proc_ice@(3,4)->N | repair belt@(2,2)N | buy stove_baozi#0@(6,5) | merge-buy stove_baozi#2->2 | buy proc_cat#3@(2,2) | refresh-free | merge-buy proc_ice#0->3 | repair belt@(3,4)N | repair belt@(2,3)N | repair belt@(4,4)N | buy splitter#2@(3,4) | refresh-paid | lock splitter#2 | buy belt_turbo#3@(2,3) | refresh-paid :: wok=2 rain=1 refresh=3
+  - W12 merge-buy splitter#0->2 | repair belt@(3,4)N | buy stove_baozi#3@(6,5) | buy splitter#2@(3,4) | refresh-free | merge-buy belt_turbo#0->2 | repair belt@(2,4)N | buy proc_ice#1@(2,4) | buy portal#3@(4,4) | refresh-paid | merge-buy portal#0->2 :: wok=2 rain=1 refresh=2
+  - W13 repair belt@(4,4)N | buy proc_flame#0@(4,4) | buy proc_flame#1@(1,4) | buy proc_mallet#3@(1,3) | refresh-free | buy proc_ice#1@(1,2) | buy srv_runner#2@(5,0) | buy srv_sniper#0@(6,0) | refresh-paid | merge-buy srv_runner#0->3 | buy proc_cumin#3@(1,1) | buy srv_frisbee#1@(4,0) | buy splitter#2@(5,4) | repair dir belt_normal@(6,4)->N | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=4
+  - W14 merge-buy proc_ice#1->2 | repair belt@(2,4)N | buy proc_stinky#3@(2,4) | buy proc_fryer#0@(5,3) | sell belt_normal@(5,2) | repair dir stove_xiaolong@(5,5)->W | repair dir splitter@(5,4)->S | repair belt@(5,2)N | refresh-free | merge-buy proc_flame#2->2 | repair belt@(4,4)N | merge-buy proc_cumin#0->3 | repair belt@(3,2)N | repair dir proc_flame@(3,1)->N | repair belt@(2,1)N | buy portal#3@(3,2) | repair dir proc_ice@(4,2)->N | refresh-paid | buy proc_ice#3@(2,1) | buy proc_fryer#0@(4,4) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W15 buy proc_flame#1@(5,2) | buy proc_stinky#3@(5,1) | buy proc_mallet#0@(0,4) | merge-buy proc_mallet#2->2 | repair belt@(0,4)N | refresh-free | buy srv_ramen#1@(1,0) | buy proc_cat#3@(0,4) | refresh-paid | buy proc_ice#3@(0,3) | refresh-paid | lock proc_fryer#2 :: wok=0 rain=0 refresh=3
+  - W16 merge-buy proc_fryer#0->2 | repair belt@(4,4)N | repair dir belt_normal@(6,3)->N | buy belt_turbo#1@(4,4) | buy proc_fryer#2@(0,2) | refresh-free | merge-buy proc_ice#0->2 | repair belt@(0,3)N | buy proc_mallet#1@(0,3) | refresh-paid | merge-buy proc_stinky#1->2 | repair belt@(2,4)N | buy srv_runner#3@(5,0) | refresh-paid | buy belt_turbo#1@(2,4) | buy proc_fryer#3@(6,4) | refresh-paid | lock belt_turbo#0 :: wok=1 rain=0 refresh=4
+  - W17 merge-buy belt_turbo#0->2 | repair belt@(2,4)N | repair belt@(4,4)N | merge-buy splitter#2->2 | buy proc_stinky#1@(2,4) | buy proc_mallet#3@(4,4) | refresh-free | buy proc_cumin#2@(6,3) | sell belt_normal@(6,2) | repair belt@(6,2)N | refresh-paid | buy portal#2@(6,2) | repair portal#166 role/dir | refresh-paid | buy proc_ice#2@(6,1) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 refresh-free | sell proc_cumin@(6,3) | buy proc_flame#0@(6,3) | refresh-paid | refresh-paid | merge-buy proc_mallet#1->2 | repair belt@(4,4)N | buy proc_stinky#0@(4,4) | refresh-paid | merge-buy proc_flame#1->3 | repair belt@(1,4)N | repair belt@(5,2)N | repair belt@(6,3)N | buy proc_cumin#0@(1,4) | buy proc_cumin#3@(5,2) | refresh-paid | merge-buy proc_fryer#0->3 | repair dir splitter@(3,4)->S | repair dir stove_xiaolong@(3,3)->S | repair belt@(4,1)N | repair belt@(0,2)N | repair belt@(6,4)N | buy proc_mallet#1@(4,1) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(1,4)N | buy proc_flame#1@(1,4) :: wok=1 rain=0 refresh=6
+  - W19 buy proc_fryer#3@(0,2) | sell belt_normal@(6,3) | buy proc_spotlight#2@(6,3) | refresh-free | merge-buy portal#1->3 | repair belt@(6,2)N | buy proc_fryer#2@(6,2) | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(6,2)N | refresh-paid | buy proc_ice#3@(6,2) | buy proc_mallet#2@(6,4) | buy portal#1@(3,2) | refresh-paid | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(0,4)N | buy belt_turbo#0@(0,4) | refresh-paid | lock proc_mallet#3 | buy proc_cumin#1@(5,4) :: wok=1 rain=0 refresh=6
+  - W20 merge-buy proc_mallet#3->3 | repair belt@(1,3)N | repair belt@(0,3)N | repair belt@(6,4)N | buy splitter#2@(1,3) | refresh-free | merge-buy proc_stinky#2->2 | repair belt@(4,4)N | buy portal#1@(4,4) | repair portal#197 role/dir | refresh-paid | sell belt_normal@(0,3) | repair belt@(0,3)N | refresh-paid | buy belt_turbo#1@(0,3) | refresh-paid | buy proc_flame#1@(6,4) | refresh-paid | merge-buy proc_ice#0->3 | repair belt@(6,2)N | repair belt@(6,1)N | buy proc_cat#2@(6,2) | refresh-paid | refresh-paid | lock proc_flame#2 | refresh-paid :: wok=1 rain=1 refresh=8
+  - W21 merge-buy proc_flame#2->2 | repair belt@(1,4)N | repair belt@(6,4)N | buy proc_ice#3@(1,4) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-free | merge-buy belt_turbo#0->3 | repair belt@(2,3)N | repair dir proc_cumin@(5,4)->S | repair belt@(0,4)N | refresh-paid | merge-buy proc_spotlight#1->2 | repair belt@(6,3)N | buy stove_bone#0@(0,5) | refresh-paid | buy proc_stinky#3@(2,3) | buy proc_cumin#0@(0,4) | buy belt_turbo#1@(6,4) | refresh-paid | refresh-paid | buy proc_mallet#1@(6,3) | refresh-paid | buy proc_mallet#1@(6,1) | refresh-paid | lock portal#1 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 refresh-free | sell proc_cumin@(5,4) | buy belt_turbo#3@(5,4) | repair dir belt_turbo@(5,4)->S | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 merge-buy proc_mallet#1->2 | repair belt@(6,3)N | buy proc_mallet#2@(6,3) | sell proc_cumin@(0,4) | repair belt@(0,4)N | refresh-free | buy proc_ice#1@(0,4) | refresh-paid | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(6,4)N | buy splitter#1@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(1,4)N | buy proc_fryer#3@(1,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W24 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#0->3 | repair belt@(3,4)N | repair belt@(6,4)N | sell belt_normal@(3,4) | repair belt@(3,4)N | refresh-paid | merge-buy portal#0->2 | repair belt@(4,4)N | buy proc_ice#1@(3,4) | refresh-paid | refresh-paid | buy proc_cumin#0@(4,4) | buy proc_fryer#3@(6,4) :: wok=0 rain=0 refresh=9
+  - W25 sell proc_cumin@(4,4) | repair belt@(4,4)N | refresh-free | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(6,4)N | refresh-paid | buy proc_stinky#3@(4,4) | buy proc_fryer#2@(6,4) | refresh-paid | merge-buy proc_stinky#1->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair belt@(4,4)N | refresh-paid | buy proc_fryer#3@(2,4) | buy proc_cat#2@(2,3) | refresh-paid | buy proc_stinky#3@(4,4) | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(2,3)N | buy splitter#3@(2,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_ice@(3,4) | buy proc_mallet#1@(3,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(3,4)N | buy belt_turbo#3@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 merge-buy proc_fryer#2->3 | repair belt@(2,4)N | repair belt@(1,4)N | repair belt@(6,4)N | refresh-free | buy belt_turbo#3@(2,4) | buy proc_mallet#1@(1,4) | refresh-paid | buy splitter#0@(6,4) | sell belt_turbo@(3,4) | repair belt@(3,4)N | refresh-paid | buy proc_cumin#3@(3,4) | refresh-paid | refresh-paid | merge-buy splitter#2->2 | repair belt@(6,4)N | refresh-paid | buy proc_stinky#2@(6,4) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 sell proc_cumin@(3,4) | buy splitter#0@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(6,4)N | buy splitter#2@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 merge-buy splitter#2->2 | repair belt@(6,4)N | buy proc_flame#3@(6,4) | sell belt_turbo@(2,4) | buy proc_stinky#0@(2,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 sell proc_flame@(6,4) | buy proc_flame#1@(6,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S2 seed=42 outcome=victory failWave=- gold=1029 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | merge-buy proc_cumin#1->2 | buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | lock stove_baozi#0 | lock stove_baozi#1 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | repair dir stove_baozi@(2,5)->N | merge-buy stove_baozi#0->2 | buy proc_cumin#3@(3,4) | buy stove_baozi#1@(3,5) | refresh-free | refresh-paid | buy proc_cumin#3@(2,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 refresh-free | buy stove_baozi#2@(2,5) | merge-buy stove_baozi#3->2 | refresh-paid | merge-buy proc_cumin#0->2 | move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy proc_cumin#1@(3,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#0@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy srv_frisbee#2@(2,0) | refresh-free | buy proc_cumin#1@(3,3) | merge-buy proc_cumin#3->3 | repair belt@(3,4)N | repair belt@(3,3)N | repair dir belt_normal@(1,4)->N | repair dir stove_baozi@(1,5)->N :: wok=0 rain=0 refresh=1
+  - W6 repair belt@(2,4)N | merge-buy stove_baozi#1->3 | buy proc_cumin#2@(3,4) | buy proc_cumin#3@(3,3) | buy belt_turbo#0@(2,4) | refresh-free | buy proc_stinky#1@(2,3) | refresh-paid | merge-buy proc_cumin#3->2 | repair dir belt_normal@(4,4)->N :: wok=1 rain=0 refresh=2
+  - W7 buy proc_flame#2@(2,2) | merge-buy proc_flame#3->2 | repair belt@(2,2)N | buy proc_ice#0@(2,2) | buy proc_cumin#1@(2,1) | refresh-free | buy proc_flame#3@(4,4) | buy stove_baozi#0@(3,5) | belt@(3,4)N | buy stove_baozi#1@(2,5) | buy belt_turbo#2@(3,4) | refresh-paid | merge-buy stove_baozi#1->2 | refresh-paid :: wok=1 rain=0 refresh=3
+  - W8 buy proc_cumin#1@(4,3) | buy srv_frisbee#2@(4,0) | merge-buy srv_frisbee#3->2 | buy srv_runner#0@(2,0) | refresh-free | merge-buy belt_turbo#2->2 | repair belt@(2,4)N | merge-buy srv_runner#1->2 | repair belt@(3,4)W | repair dir belt_normal@(1,1)->N | repair dir proc_cumin@(2,1)->W | repair dir proc_cumin@(3,3)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->W | buy proc_ice#3@(3,4) | buy stove_xiaolong#0@(3,5) | refresh-paid | merge-buy proc_ice#0->2 | repair dir stove_xiaolong@(3,5)->W :: wok=1 rain=0 refresh=2
+  - W9 merge-buy proc_cumin#0->2 | repair belt@(4,3)N | buy proc_flame#1@(2,4) | buy proc_ice#3@(4,3) | buy srv_runner#2@(3,0) | refresh-free | buy proc_ice#3@(4,2) | buy stove_baozi#2@(4,5) | buy belt_turbo#1@(4,1) | buy srv_runner#0@(2,0) | refresh-paid | merge-buy proc_flame#2->2 | repair dir stove_baozi@(4,5)->W | merge-buy srv_runner#0->2 | buy srv_runner#3@(3,0) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_ice#1->2 | buy proc_ice#2@(1,4) | buy proc_cumin#0@(1,3) | buy proc_mallet#3@(1,2) | refresh-free | buy stove_baozi#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->S | repair dir belt_normal@(5,3)->S | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy srv_ramen#0@(4,0) | refresh-paid | refresh-paid | buy proc_cumin#2@(1,1) | refresh-paid | lock stove_baozi#0 :: wok=1 rain=1 refresh=4
+  - W11 merge-buy stove_baozi#0->2 | repair belt@(4,4)W | repair dir belt_normal@(4,4)->S | repair dir belt_normal@(5,4)->W | buy belt_turbo#2@(4,4) | buy srv_catapult#3@(5,0) | buy portal#1@(5,4) | repair dir belt_normal@(5,3)->N | repair belt@(6,3)N | repair dir belt_normal@(6,3)->W | refresh-free | buy srv_frisbee#2@(6,0) | buy proc_spotlight#1@(3,4) | refresh-paid | buy stove_baozi#1@(5,5) | refresh-paid | merge-buy proc_cumin#1->3 | repair dir proc_flame@(3,1)->N | repair dir proc_cumin@(3,2)->N | repair dir proc_mallet@(1,2)->N :: wok=2 rain=2 refresh=3
+  - W12 repair belt@(3,3)N | repair belt@(2,1)N | repair belt@(1,3)N | buy proc_ice#2@(3,3) | buy proc_cumin#3@(2,1) | buy proc_fryer#1@(1,3) | refresh-free | buy stove_baozi#0@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | buy proc_fryer#1@(5,3) | refresh-paid | buy stove_xiaolong#0@(6,5) | belt@(6,2)N | belt@(6,1)N | refresh-paid | buy proc_flame#0@(5,2) | buy proc_cumin#1@(5,1) | lock proc_cumin#2 | refresh-paid | lock stove_baozi#3 :: wok=1 rain=0 refresh=4
+  - W13 merge-buy proc_cumin#1->2 | merge-buy stove_baozi#3->3 | repair belt@(4,3)N | repair dir belt_turbo@(4,4)->N | buy proc_cumin#2@(4,3) | refresh-free | merge-buy proc_ice#0->3 | repair belt@(3,3)N | repair belt@(4,2)N | repair belt@(1,4)N | merge-buy stove_xiaolong#1->2 | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(5,3)N | buy proc_spotlight#0@(2,5) | refresh-paid | buy stove_xiaolong#1@(3,5) | refresh-paid | buy proc_cumin#1@(3,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W14 merge-buy proc_spotlight#0->2 | buy proc_flame#2@(4,2) | buy proc_fryer#1@(1,4) | buy proc_cat#3@(5,3) | refresh-free | merge-buy proc_flame#0->3 | repair belt@(4,2)N | repair belt@(5,2)N | buy proc_stinky#3@(4,2) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=3
+  - W15 buy stove_hotpot#0@(2,5) | belt@(2,4)N | buy proc_fryer#1@(2,4) | merge-buy proc_fryer#2->2 | repair belt@(2,4)N | buy proc_fryer#3@(2,4) | refresh-free | buy proc_ice#1@(5,2) | buy stove_baozi#3@(4,5) | buy proc_spotlight#2@(5,5) | buy proc_mallet#0@(0,4) | refresh-paid | merge-buy proc_cumin#1->2 | lock portal#2 :: wok=0 rain=0 refresh=2
+  - W16 repair belt@(4,3)N | merge-buy portal#0->2 | repair belt@(5,4)N | repair belt@(6,4)N | buy portal#2@(4,3) | repair portal#157 role/dir | refresh-free | buy splitter#0@(5,4) | buy portal#1@(0,3) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(2,3)N | refresh-paid :: wok=0 rain=0 refresh=5
+  - W17 merge-buy proc_mallet#3->2 | repair belt@(0,4)N | buy proc_stinky#2@(2,3) | buy splitter#0@(0,4) | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-free | merge-buy splitter#1->2 | repair belt@(5,4)N | buy proc_flame#3@(5,4) | buy proc_ice#0@(0,2) | buy splitter#2@(6,4) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(5,2)N | merge-buy belt_turbo#1->2 | repair belt@(4,4)N | buy proc_cumin#0@(5,2) | buy belt_turbo#2@(6,3) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=5
+  - W18 buy proc_fryer#0@(6,2) | merge-buy proc_fryer#3->3 | repair belt@(2,4)N | repair belt@(1,4)N | repair belt@(1,3)N | buy proc_cat#2@(2,4) | refresh-free | refresh-paid | buy proc_ice#2@(1,4) | buy proc_stinky#0@(1,3) | buy belt_turbo#1@(6,1) | refresh-paid | refresh-paid | buy proc_fryer#0@(4,4) | refresh-paid | merge-buy belt_turbo#1->3 | repair belt@(4,1)N | repair belt@(6,1)N :: wok=0 rain=0 refresh=5
+  - W19 buy proc_cumin#3@(4,1) | buy belt_turbo#0@(6,1) | buy belt_turbo#1@(6,3) | refresh-free | merge-buy belt_turbo#1->2 | merge-buy proc_cat#2->2 | repair belt@(2,4)N | buy proc_ice#3@(2,4) | refresh-paid | merge-buy proc_stinky#1->2 | repair belt@(2,3)N | refresh-paid | buy proc_spotlight#0@(6,3) | buy proc_fryer#3@(2,3) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(2,4)N | lock portal#2 | refresh-paid | lock proc_cumin#1 | lock proc_fryer#0 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_cumin#1->3 | repair belt@(3,3)N | repair belt@(4,1)N | repair belt@(5,2)N | merge-buy proc_fryer#0->2 | repair belt@(4,4)N | merge-buy portal#2->3 | repair belt@(4,3)N | buy stove_baozi#3@(6,5) | refresh-free | refresh-paid | refresh-paid | buy proc_stinky#3@(3,3) | refresh-paid | buy proc_stinky#3@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#3->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(1,3)N | refresh-paid :: wok=1 rain=0 refresh=9
+  - W21 buy proc_flame#1@(3,3) | buy belt_turbo#3@(2,4) | buy proc_fryer#0@(4,4) | refresh-free | merge-buy proc_spotlight#0->2 | buy proc_ice#1@(4,3) | buy proc_stinky#2@(4,1) | refresh-paid | buy splitter#0@(1,3) | merge-buy splitter#1->2 | repair belt@(6,4)N | repair belt@(6,3)N | refresh-paid | buy proc_spotlight#3@(5,5) | buy proc_mallet#2@(5,2) | refresh-paid | buy proc_stinky#3@(6,4) | buy splitter#1@(6,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W22 refresh-free | sell proc_flame@(5,4) | buy proc_spotlight#2@(5,4) | refresh-paid | merge-buy proc_spotlight#1->3 | repair belt@(3,4)N | buy proc_cumin#0@(3,4) | buy proc_cat#3@(5,5) | repair belt@(5,4)N | refresh-paid | buy belt_turbo#1@(5,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(5,4)N | buy portal#1@(5,4) | refresh-paid | refresh-paid | merge-buy proc_stinky#3->2 | repair belt@(6,4)N | merge-buy stove_baozi#2->2 | refresh-paid | buy proc_cumin#2@(6,4) :: wok=0 rain=0 refresh=9
+  - W23 merge-buy proc_cumin#0->2 | buy proc_fryer#3@(6,5) | repair belt@(6,4)N | repair dir proc_fryer@(6,5)->N | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy belt_turbo#3@(6,4) | refresh-paid | refresh-paid | merge-buy proc_fryer#0->2 | buy stove_xiaolong#3@(6,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy stove_xiaolong#1->2 | buy proc_flame#0@(6,5) :: wok=0 rain=0 refresh=9
+  - W24 merge-buy proc_flame#3->2 | buy splitter#0@(6,5) | refresh-free | sell proc_ice@(4,3) | buy proc_ice#0@(4,3) | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#3->3 | repair belt@(0,4)N | repair belt@(6,3)N | buy stove_xiaolong#0@(6,5) | buy portal#2@(6,3) | repair portal#245 role/dir | refresh-paid | buy proc_flame#1@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 refresh-free | sell belt_turbo@(6,4) | buy proc_mallet#1@(6,4) | refresh-paid | refresh-paid | merge-buy proc_mallet#1->2 | repair belt@(6,4)N | buy proc_ice#0@(6,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#1->3 | repair belt@(4,3)N | repair belt@(1,4)N | repair belt@(6,4)N | buy proc_stinky#3@(4,3) | refresh-paid | buy proc_cumin#3@(1,4) | buy splitter#1@(6,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_cumin@(1,4) | buy proc_ice#1@(1,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 sell proc_flame@(0,4) | buy proc_fryer#1@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 sell proc_ice@(1,4) | buy proc_flame#0@(1,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W29 sell proc_flame@(1,4) | buy proc_stinky#0@(1,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(1,4)N | buy belt_turbo#1@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | sell belt_turbo@(1,4) | repair belt@(1,4)N | refresh-paid | buy proc_fryer#0@(1,4) | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(4,4)N | repair belt@(1,4)N | repair belt@(0,4)N | buy belt_turbo#1@(4,4) | refresh-paid | buy proc_flame#1@(1,4) | buy proc_ice#0@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+- S2 seed=99 outcome=victory failWave=- gold=1599 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_flame#0@(3,5) | repair belt@(3,4)N | buy belt_turbo#2@(3,4) | refresh-free | refresh-paid | lock proc_flame#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 merge-buy proc_flame#0->2 | buy proc_cumin#3@(3,5) | refresh-free | merge-buy proc_cumin#1->2 | buy stove_baozi#3@(3,5) | refresh-paid | refresh-paid | lock stove_baozi#2 :: wok=0 rain=0 refresh=3
+  - W4 merge-buy stove_baozi#0->2 | buy stove_baozi#2@(3,5) | refresh-free | buy proc_cumin#0@(2,5) | repair dir proc_cumin@(2,5)->E | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 refresh-free | merge-buy stove_baozi#1->2 | buy proc_flame#3@(4,4) | buy stove_baozi#2@(4,5) | refresh-paid | buy proc_flame#3@(4,3) | buy proc_cumin#1@(4,2) | refresh-paid | merge-buy proc_cumin#2->2 :: wok=0 rain=0 refresh=3
+  - W6 merge-buy proc_flame#0->2 | repair dir stove_baozi@(4,5)->W | buy proc_flame#3@(4,1) | buy proc_cumin#1@(2,5) | repair dir proc_cumin@(2,5)->E | buy belt_turbo#2@(2,4) | repair dir belt_turbo@(2,4)->E | refresh-free | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->S | repair dir belt_normal@(1,1)->S :: wok=1 rain=1 refresh=1
+  - W7 merge-buy stove_baozi#3->3 | repair dir proc_cumin@(2,5)->N | buy srv_frisbee#0@(2,0) | buy srv_frisbee#2@(4,0) | buy srv_runner#1@(1,0) | refresh-free | merge-buy srv_runner#1->2 | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | buy stove_baozi#2@(3,5) | buy stove_bone#0@(4,5) | belt@(4,4)N | refresh-paid | merge-buy belt_turbo#0->2 | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(1,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N :: wok=1 rain=1 refresh=2
+  - W8 repair belt@(3,4)N | repair belt@(2,4)N | buy stove_baozi#3@(1,5) | buy stove_xiaolong#0@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_xiaolong@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy splitter#1@(3,4) | buy srv_catapult#2@(3,0) | refresh-free | buy proc_cumin#1@(2,4) | merge-buy proc_cumin#2->3 | repair dir belt_normal@(5,2)->N | buy srv_runner#3@(1,0) | refresh-paid | lock srv_frisbee#1 :: wok=1 rain=0 refresh=2
+  - W9 merge-buy srv_frisbee#1->2 | buy proc_flame#2@(2,3) | buy proc_ice#0@(2,2) | buy srv_frisbee#3@(4,0) | refresh-free | buy belt_turbo#0@(2,1) | buy proc_fryer#3@(4,4) | buy stove_xiaolong#2@(2,5) | belt@(2,4)N | refresh-paid | merge-buy proc_flame#2->3 | repair belt@(2,3)N | repair belt@(4,3)N | repair belt@(4,2)N | repair belt@(4,1)N | refresh-paid :: wok=1 rain=0 refresh=3
+  - W10 merge-buy stove_baozi#0->2 | buy proc_cumin#1@(2,4) | buy stove_baozi#3@(3,5) | buy srv_runner#2@(5,0) | refresh-free | buy stove_baozi#1@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | merge-buy stove_baozi#2->2 | buy stove_baozi#3@(3,5) | buy srv_frisbee#0@(6,0) | refresh-paid | merge-buy srv_runner#0->2 | buy proc_flame#2@(2,3) | buy proc_ice#1@(4,3) | refresh-paid | buy proc_cumin#1@(4,2) | refresh-paid | lock srv_frisbee#2 | refresh-paid | lock proc_cumin#0 | lock srv_frisbee#1 :: wok=1 rain=1 refresh=5
+  - W11 merge-buy proc_cumin#0->2 | repair belt@(2,4)N | repair belt@(4,2)N | merge-buy srv_frisbee#1->2 | repair dir proc_cumin@(6,1)->W | buy stove_baozi#3@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | buy srv_frisbee#2@(5,0) | refresh-free | merge-buy proc_ice#3->2 | repair belt@(4,3)N | refresh-paid | buy proc_cumin#3@(2,4) | refresh-paid | buy belt_turbo#3@(4,3) | refresh-paid | buy srv_runner#3@(6,0) | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=6
+  - W12 merge-buy stove_baozi#0->3 | merge-buy belt_turbo#2->2 | repair belt@(4,3)N | buy stove_baozi#3@(3,5) | buy proc_mallet#1@(4,3) | refresh-free | merge-buy stove_xiaolong#2->2 | refresh-paid | buy proc_flame#3@(4,2) | buy stove_hotpot#2@(2,5) | buy proc_spotlight#1@(5,5) | refresh-paid | refresh-paid | lock proc_flame#1 | refresh-paid | lock proc_flame#0 | refresh-paid :: wok=1 rain=0 refresh=6
+  - W13 merge-buy proc_flame#0->2 | repair belt@(2,3)N | buy proc_flame#1@(2,3) | buy proc_flame#3@(4,1) | buy stove_baozi#2@(6,5) | refresh-free | buy splitter#2@(1,4) | buy portal#3@(1,3) | refresh-paid | merge-buy stove_baozi#2->2 | merge-buy portal#3->2 | refresh-paid | buy proc_cumin#2@(1,2) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W14 refresh-free | buy belt_turbo#1@(1,1) | buy belt_turbo#3@(5,4) | refresh-paid | buy proc_ice#0@(5,3) | buy proc_stinky#3@(5,2) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(2,4)N | refresh-paid | merge-buy proc_flame#3->2 | repair belt@(2,3)N | buy proc_cumin#0@(2,4) | refresh-paid | merge-buy belt_turbo#1->3 | repair dir proc_flame@(3,1)->N | repair belt@(2,1)N | repair belt@(1,1)N | repair belt@(5,4)N | buy proc_fryer#3@(2,3) | refresh-paid | lock proc_fryer#1 :: wok=0 rain=0 refresh=6
+  - W15 merge-buy proc_fryer#1->2 | repair belt@(2,3)N | repair belt@(4,4)N | buy portal#2@(2,3) | repair portal#142 role/dir | sell belt_normal@(5,1) | repair dir proc_stinky@(5,2)->S | repair dir belt_normal@(6,4)->S | repair dir belt_normal@(6,3)->S | repair dir belt_normal@(6,2)->S | repair dir proc_cumin@(6,1)->N | refresh-free | buy proc_ice#0@(2,1) | buy proc_stinky#3@(4,4) | buy portal#2@(1,1) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(5,3)N | refresh-paid | buy proc_ice#3@(5,4) | buy proc_fryer#2@(5,3) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W16 merge-buy proc_stinky#2->2 | repair belt@(4,4)N | merge-buy splitter#0->2 | repair belt@(3,4)N | merge-buy portal#3->3 | repair belt@(2,3)N | repair belt@(1,1)N | repair belt@(5,1)N | repair dir proc_stinky@(5,2)->N | repair dir belt_normal@(6,2)->N | repair dir belt_normal@(6,3)->N | repair dir belt_normal@(6,4)->N | buy stove_baozi#1@(6,5) | refresh-free | buy proc_flame#0@(3,4) | buy splitter#3@(2,3) | refresh-paid | buy belt_turbo#1@(4,4) | buy splitter#2@(1,1) | refresh-paid :: wok=1 rain=0 refresh=3
+  - W17 buy portal#2@(5,1) | refresh-free | buy proc_stinky#1@(0,4) | buy proc_fryer#2@(0,3) | sell belt_normal@(0,2) | buy proc_spotlight#3@(0,2) | refresh-paid | refresh-paid | merge-buy proc_spotlight#2->2 | buy proc_mallet#3@(6,4) | buy portal#0@(6,3) | repair portal#173 role/dir | refresh-paid | refresh-paid | lock splitter#2 | refresh-paid | lock proc_mallet#3 :: wok=0 rain=0 refresh=6
+  - W18 merge-buy splitter#2->2 | repair belt@(2,3)N | merge-buy proc_mallet#3->2 | repair belt@(6,4)N | buy proc_cat#1@(2,3) | sell belt_normal@(6,2) | buy proc_spotlight#0@(6,2) | refresh-free | refresh-paid | buy proc_stinky#0@(6,4) | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(6,4)N | buy belt_turbo#1@(6,4) | refresh-paid | lock portal#1 | refresh-paid :: wok=0 rain=0 refresh=5
+  - W19 merge-buy portal#1->2 | repair belt@(6,3)N | buy proc_cumin#3@(6,3) | buy proc_mallet#0@(5,5) | refresh-free | merge-buy proc_cumin#3->3 | repair belt@(2,4)N | repair belt@(1,2)N | repair belt@(6,3)N | buy proc_stinky#2@(2,4) | refresh-paid | buy splitter#2@(1,2) | sell belt_normal@(6,3) | repair belt@(6,3)N | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(6,4)N | refresh-paid | buy proc_mallet#2@(6,4) | refresh-paid | buy proc_cumin#0@(6,3) | refresh-paid :: wok=0 rain=0 refresh=6
+  - W20 refresh-free | refresh-paid | sell proc_cumin@(6,3) | buy proc_spotlight#2@(6,3) | refresh-paid | merge-buy proc_mallet#2->2 | buy proc_cumin#1@(5,5) | refresh-paid | refresh-paid | merge-buy proc_spotlight#0->2 | repair belt@(6,3)N | merge-buy proc_fryer#3->2 | repair belt@(5,3)N | buy proc_cumin#1@(5,3) | refresh-paid | buy belt_turbo#1@(6,3) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cumin#3->2 | buy proc_fryer#1@(5,5) :: wok=1 rain=0 refresh=9
+  - W21 refresh-free | sell proc_ice@(5,4) | buy proc_spotlight#0@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W22 refresh-free | refresh-paid | sell proc_flame@(3,4) | buy proc_spotlight#3@(3,4) | refresh-paid | merge-buy proc_spotlight#2->3 | repair belt@(3,4)N | repair belt@(5,4)N | repair belt@(6,2)N | buy splitter#1@(3,4) | buy proc_cat#0@(6,2) | refresh-paid | buy belt_turbo#3@(5,4) | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(2,3)N | buy proc_cat#2@(2,3) | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(5,4)N | refresh-paid | buy proc_flame#2@(5,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W23 refresh-free | sell proc_flame@(5,4) | buy proc_spotlight#0@(5,4) | refresh-paid | refresh-paid | merge-buy splitter#2->3 | repair belt@(3,4)N | repair belt@(1,4)N | repair belt@(1,2)N | refresh-paid | buy proc_cumin#0@(3,4) | refresh-paid | buy proc_stinky#0@(1,4) | buy portal#1@(1,2) | repair belt@(5,1)N | refresh-paid | buy belt_turbo#2@(5,1) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W24 merge-buy proc_stinky#1->3 | repair belt@(2,4)N | repair belt@(1,4)N | repair belt@(0,4)N | buy proc_mallet#0@(2,4) | buy splitter#2@(1,4) | refresh-free | buy proc_flame#1@(0,4) | sell proc_cumin@(3,4) | buy portal#2@(3,4) | repair portal#245 role/dir | refresh-paid | refresh-paid | refresh-paid | merge-buy portal#0->2 | repair belt@(3,4)N | buy proc_stinky#2@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W25 sell belt_turbo@(5,1) | buy splitter#0@(5,1) | refresh-free | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#1->2 | repair belt@(1,4)N | buy proc_cumin#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=1 refresh=9
+  - W26 refresh-free | sell proc_cumin@(1,4) | repair belt@(1,4)N | refresh-paid | buy proc_stinky#1@(1,4) | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(1,4)N | buy proc_ice#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W27 sell proc_flame@(0,4) | buy proc_stinky#3@(0,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W28 refresh-free | sell proc_ice@(1,4) | buy proc_spotlight#0@(1,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_spotlight#1->2 | repair belt@(5,4)N | buy proc_stinky#3@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 merge-buy proc_stinky#2->2 | repair belt@(0,4)N | refresh-free | buy proc_fryer#2@(0,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#1->3 | repair belt@(1,3)N | repair belt@(0,4)N | repair belt@(0,3)N | buy proc_mallet#2@(1,3) | buy portal#0@(0,4) | repair portal#234 role/dir | repair dir belt_normal@(0,3)->S | sell belt_normal@(0,3) | buy proc_spotlight#3@(0,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_mallet#2->3 | repair belt@(2,4)N | repair belt@(1,3)N | repair belt@(6,4)N | buy proc_ice#1@(2,4) | sell belt_normal@(1,3) | buy proc_spotlight#0@(1,3) | merge-buy proc_spotlight#3->2 | repair belt@(1,3)N | refresh-paid | buy portal#2@(6,4) | refresh-paid | buy proc_ice#2@(1,3) | refresh-paid :: wok=1 rain=1 refresh=9
+- S2 seed=2026 outcome=defeat failWave=30 gold=831 hp=-2.50
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_stinky#1@(3,5) | repair belt@(3,4)N | buy proc_cumin#2@(3,4) | refresh-free | refresh-paid | merge-buy proc_cumin#1->2 :: wok=0 rain=0 refresh=2
+  - W3 repair belt@(3,4)N | buy proc_cumin#1@(3,4) | buy stove_baozi#2@(2,5) | belt@(2,4)N | belt@(2,3)N | belt@(2,2)N | belt@(2,1)N | repair dir belt_normal@(2,4)->E | repair dir belt_normal@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | refresh-free | merge-buy stove_baozi#3->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 buy belt_turbo#1@(2,4) | refresh-free | buy proc_cumin#1@(2,3) | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | buy stove_baozi#3@(2,5) | refresh-paid | buy proc_cumin#3@(3,4) | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy proc_cumin#2@(2,2) | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy srv_frisbee#3@(2,0) | refresh-free | merge-buy proc_cumin#0->3 | repair belt@(3,4)N | repair belt@(3,2)N | refresh-paid | lock stove_baozi#2 | refresh-paid | lock stove_baozi#3 :: wok=1 rain=1 refresh=3
+  - W6 merge-buy stove_baozi#2->2 | buy proc_ice#0@(3,4) | buy stove_baozi#3@(4,5) | buy proc_mallet#1@(3,2) | refresh-free | buy proc_ice#0@(2,1) | refresh-paid | refresh-paid | lock proc_ice#0 :: wok=1 rain=0 refresh=3
+  - W7 merge-buy proc_ice#0->2 | repair belt@(3,4)N | buy stove_baozi#2@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->S | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy belt_turbo#3@(3,4) | buy srv_sniper#1@(4,0) | refresh-free | buy proc_cumin#1@(4,4) | buy proc_cumin#2@(4,3) | buy srv_runner#3@(1,0) | refresh-paid | merge-buy proc_cumin#3->2 | repair belt@(4,4)N | lock belt_turbo#1 :: wok=1 rain=0 refresh=2
+  - W8 merge-buy belt_turbo#1->2 | repair belt@(3,4)N | buy proc_flame#0@(3,4) | buy proc_cumin#2@(4,4) | buy proc_cumin#3@(4,2) | refresh-free | merge-buy proc_cumin#0->2 | repair belt@(4,4)N | buy proc_cumin#2@(4,4) | buy proc_cumin#3@(4,1) | refresh-paid | merge-buy stove_baozi#2->3 | buy srv_catapult#0@(5,0) | refresh-paid | lock proc_cumin#0 | lock srv_runner#3 :: wok=1 rain=0 refresh=3
+  - W9 merge-buy proc_cumin#0->3 | merge-buy srv_runner#1->2 | repair belt@(2,5)W | repair belt@(2,3)W | repair dir proc_ice@(2,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,5)->N | buy srv_runner#2@(3,0) | buy srv_runner#3@(1,0) | refresh-free | merge-buy srv_runner#2->2 | buy belt_turbo#1@(2,5) | refresh-paid | buy proc_ice#1@(2,3) | buy srv_runner#2@(3,0) | refresh-paid | buy stove_hotpot#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N :: wok=1 rain=1 refresh=3
+  - W10 buy stove_hotpot#2@(1,5) | buy proc_cumin#0@(4,4) | buy proc_spotlight#3@(5,5) | repair belt@(5,4)N | repair belt@(5,3)N | repair belt@(5,2)N | repair belt@(5,1)N | buy srv_runner#1@(6,0) | refresh-free | buy stove_baozi#2@(0,5) | belt@(0,4)N | belt@(0,3)N | belt@(0,2)N | belt@(0,1)N | buy belt_turbo#3@(4,3) | buy stove_xiaolong#0@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N :: wok=1 rain=1 refresh=1
+  - W11 merge-buy srv_runner#2->3 | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy proc_ice#1@(4,2) | buy proc_cumin#3@(1,4) | refresh-free | merge-buy proc_cumin#3->2 | buy splitter#0@(1,3) | repair dir proc_ice@(2,3)->N | buy splitter#1@(1,2) | refresh-paid | merge-buy proc_flame#3->2 | repair belt@(3,4)N | merge-buy belt_turbo#1->2 | buy stove_xiaolong#0@(2,5) | merge-buy stove_xiaolong#2->2 :: wok=1 rain=1 refresh=2
+  - W12 merge-buy stove_hotpot#1->2 | move stove stove_xiaolong (4,5)->(4,5) | belt@(4,4)N | buy srv_runner#2@(3,0) | buy stove_xiaolong#3@(2,5) | buy proc_mallet#0@(3,4) | refresh-free | buy belt_turbo#0@(4,4) | buy stove_xiaolong#1@(6,5) | merge-buy stove_xiaolong#2->2 | refresh-paid | merge-buy proc_ice#0->2 :: wok=1 rain=0 refresh=2
+  - W13 merge-buy proc_mallet#3->2 | repair belt@(3,4)N | buy proc_ice#0@(3,4) | buy proc_ice#1@(1,1) | buy proc_stinky#2@(5,4) | refresh-free | buy proc_cumin#0@(5,3) | buy stove_baozi#3@(6,5) | buy srv_frisbee#1@(1,0) | merge-buy srv_frisbee#2->2 | repair dir proc_flame@(3,1)->N | repair dir proc_ice@(2,1)->S | refresh-paid | merge-buy stove_baozi#2->2 | buy proc_cumin#0@(5,2) | buy stove_xiaolong#1@(0,5) | refresh-paid | merge-buy proc_cumin#3->2 | repair dir belt_normal@(6,3)->N | repair dir belt_normal@(6,4)->N | lock splitter#1 :: wok=1 rain=1 refresh=3
+  - W14 repair belt@(5,3)N | merge-buy splitter#1->2 | buy proc_cumin#0@(5,3) | buy stove_xiaolong#2@(6,5) | buy splitter#3@(5,1) | repair dir belt_normal@(6,1)->S | refresh-free | buy belt_turbo#0@(0,4) | buy proc_spotlight#3@(1,3) | refresh-paid | buy srv_runner#3@(2,0) | buy splitter#2@(0,3) | refresh-paid | lock srv_runner#3 | refresh-paid | lock srv_runner#2 :: wok=1 rain=0 refresh=4
+  - W15 merge-buy srv_runner#2->2 | repair dir proc_ice@(2,1)->N | repair dir proc_flame@(3,1)->W | buy srv_frisbee#0@(3,0) | buy srv_frisbee#1@(6,0) | refresh-free | buy proc_mallet#0@(0,2) | refresh-paid | buy proc_flame#0@(0,1) | buy proc_mallet#1@(6,4) | refresh-paid | buy portal#1@(6,3) | refresh-paid | refresh-paid | merge-buy splitter#1->2 | repair belt@(0,3)N | lock portal#0 | refresh-paid :: wok=1 rain=0 refresh=6
+  - W16 merge-buy belt_turbo#1->3 | repair belt@(2,4)N | repair belt@(4,4)N | repair belt@(0,4)N | merge-buy portal#0->2 | repair belt@(6,3)N | refresh-free | buy proc_cumin#2@(2,4) | refresh-paid | merge-buy proc_mallet#2->2 | repair belt@(6,4)N | refresh-paid | buy belt_turbo#2@(4,4) | refresh-paid | merge-buy proc_stinky#1->2 | buy proc_fryer#2@(0,4) | refresh-paid | merge-buy proc_cumin#2->3 | repair belt@(2,4)N | repair belt@(1,4)N | repair belt@(5,3)N | lock srv_frisbee#1 | refresh-paid :: wok=0 rain=0 refresh=6
+  - W17 merge-buy srv_frisbee#1->2 | merge-buy proc_spotlight#0->2 | buy srv_runner#3@(6,0) | buy portal#2@(2,4) | refresh-free | merge-buy stove_xiaolong#0->3 | buy stove_xiaolong#2@(3,5) | refresh-paid | buy stove_baozi#0@(2,5) | buy proc_mallet#2@(5,3) | refresh-paid | buy proc_flame#0@(0,3) | buy stove_bone#2@(4,5) | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 buy belt_turbo#3@(6,4) | buy proc_spotlight#0@(5,5) | buy proc_mallet#2@(6,3) | sell belt_normal@(6,2) | repair belt@(6,2)N | repair dir belt_normal@(6,1)->N | refresh-free | buy proc_stinky#0@(6,2) | buy proc_stinky#3@(6,1) | buy proc_spotlight#1@(6,5) | refresh-paid | buy proc_cumin#3@(1,4) | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(6,4)N | buy proc_cumin#3@(6,4) | refresh-paid | merge-buy proc_stinky#1->2 :: wok=0 rain=0 refresh=4
+  - W19 repair belt@(6,2)N | buy portal#2@(6,2) | repair portal#170 role/dir | sell proc_cumin@(1,4) | buy proc_cat#0@(1,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_spotlight#3->2 | buy proc_cumin#0@(6,5) | refresh-paid | merge-buy proc_flame#3->2 | repair belt@(0,3)N | merge-buy proc_mallet#0->3 | repair belt@(3,2)N | repair belt@(5,3)N | repair belt@(6,3)N | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W20 buy splitter#1@(3,2) | repair dir proc_cumin@(2,2)->N | buy proc_cat#0@(5,3) | sell belt_normal@(0,3) | buy proc_spotlight#2@(0,3) | refresh-free | merge-buy proc_ice#0->3 | repair belt@(3,4)N | repair dir proc_flame@(3,1)->N | repair belt@(2,1)N | repair belt@(4,2)N | merge-buy proc_cumin#2->2 | merge-buy proc_cat#3->2 | repair belt@(1,4)N | refresh-paid | buy proc_ice#3@(3,4) | buy proc_cumin#1@(2,1) | refresh-paid | buy stove_xiaolong#2@(6,5) | refresh-paid :: wok=2 rain=2 refresh=4
+  - W21 buy proc_fryer#0@(4,2) | buy splitter#3@(6,3) | buy proc_cat#1@(1,4) | refresh-free | merge-buy proc_fryer#1->2 | repair belt@(0,4)N | merge-buy splitter#2->3 | repair belt@(3,2)N | repair belt@(1,2)N | repair belt@(6,3)N | buy proc_cat#3@(3,2) | refresh-paid | buy proc_flame#0@(1,2) | buy proc_fryer#1@(6,3) | refresh-paid | merge-buy stove_xiaolong#3->2 | lock portal#1 :: wok=2 rain=2 refresh=3
+  - W22 merge-buy portal#1->3 | repair belt@(2,4)N | repair belt@(6,2)N | buy proc_flame#0@(2,4) | buy portal#2@(6,2) | repair portal#230 role/dir | refresh-free | buy portal#0@(0,4) | repair portal#237 role/dir | refresh-paid | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(3,1)N | repair belt@(2,4)N | repair belt@(1,2)N | merge-buy portal#2->2 | repair belt@(0,4)N | refresh-paid | buy proc_stinky#2@(3,1) | buy portal#3@(2,4) | repair belt@(6,2)N | refresh-paid | refresh-paid | lock proc_cat#2 | refresh-paid :: wok=2 rain=1 refresh=7
+  - W23 merge-buy proc_cat#2->2 | repair belt@(1,4)N | buy proc_cat#3@(1,2) | refresh-free | refresh-paid | buy proc_ice#3@(6,2) | buy portal#0@(1,4) | repair portal#247 role/dir | sell belt_normal@(0,4) | repair belt@(0,4)N | refresh-paid | merge-buy portal#3->2 | repair portal#247 role/dir | repair belt@(1,4)N | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(3,4)N | buy belt_turbo#1@(3,4) | refresh-paid | buy proc_fryer#1@(1,4) | refresh-paid | merge-buy proc_fryer#1->2 | repair belt@(1,4)N | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W24 buy proc_flame#1@(1,4) | buy proc_flame#2@(0,4) | sell proc_cumin@(2,1) | repair dir stove_baozi@(2,3)->S | repair dir proc_cumin@(2,2)->S | repair dir proc_ice@(1,1)->N | refresh-free | buy proc_stinky#0@(2,1) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(1,4)N | refresh-paid | buy proc_ice#0@(1,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(3,1)N | repair dir proc_cumin@(2,2)->N | repair dir stove_baozi@(2,3)->N | repair belt@(5,4)N | repair belt@(6,1)N | buy proc_mallet#3@(3,1) | refresh-paid | buy proc_ice#2@(5,4) | buy portal#3@(6,1) | repair portal#247 role/dir :: wok=1 rain=1 refresh=9
+  - W25 sell belt_turbo@(3,4) | buy proc_stinky#0@(3,4) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_ice#1->2 | repair belt@(1,4)N | buy proc_cat#2@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#3->3 | repair dir stove_baozi@(3,3)->S | repair belt@(1,4)N | repair belt@(5,3)N | buy proc_mallet#1@(5,3) | refresh-paid | buy proc_cumin#0@(1,4) | buy proc_cat#1@(3,2) | refresh-paid :: wok=2 rain=1 refresh=9
+  - W26 sell proc_cumin@(1,4) | buy proc_spotlight#0@(1,4) | refresh-free | merge-buy proc_spotlight#2->3 | repair belt@(1,4)N | repair belt@(1,3)N | buy proc_cumin#3@(1,4) | buy belt_turbo#0@(1,3) | refresh-paid | buy proc_stinky#2@(5,5) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_mallet#1->2 | repair belt@(5,3)N | buy splitter#0@(5,3) | refresh-paid | merge-buy proc_stinky#1->2 | buy proc_spotlight#0@(5,5) | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=9
+  - W27 sell proc_cumin@(1,4) | buy portal#1@(1,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W28 refresh-free | sell belt_turbo@(1,3) | buy proc_cat#0@(1,3) | refresh-paid | merge-buy proc_cat#2->2 | buy proc_cumin#3@(1,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W29 sell proc_cumin@(1,3) | buy proc_ice#1@(1,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W30 refresh-free | sell proc_ice@(1,3) | buy proc_fryer#3@(1,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=2 refresh=9
+- S3 seed=20261226 outcome=victory failWave=- gold=1992 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#3->2 | repair dir stove_baozi@(2,3)->N | buy proc_cumin#0@(2,2) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,3)E | repair dir proc_cumin@(2,2)->N :: wok=0 rain=0 refresh=1
+  - W3 repair belt@(3,2)N | repair dir belt_normal@(3,3)->N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#2@(3,3) | buy proc_cumin#3@(3,2) | buy srv_runner#1@(2,0) | refresh-free | merge-buy proc_cumin#1->2 | refresh-paid | lock srv_runner#1 | lock srv_runner#2 :: wok=0 rain=0 refresh=2
+  - W4 merge-buy srv_runner#1->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir belt_normal@(2,1)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy proc_cumin#3@(2,4) | buy srv_runner#2@(3,0) | refresh-free | refresh-paid :: wok=0 rain=1 refresh=2
+  - W5 buy stove_baozi#3@(3,5) | belt@(3,4)N | belt@(3,3)N | buy belt_turbo#2@(3,4) | refresh-free | buy proc_cumin#3@(3,3) | buy srv_runner#1@(2,0) | refresh-paid | merge-buy proc_cumin#2->3 | repair belt@(3,3)N | repair belt@(3,2)N | repair belt@(2,4)N :: wok=1 rain=0 refresh=2
+  - W6 merge-buy srv_runner#2->2 | buy stove_baozi#0@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy proc_ice#1@(3,3) | buy proc_stinky#3@(3,2) | refresh-free | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=3
+  - W7 buy proc_cumin#1@(2,4) | buy proc_fryer#3@(2,3) | buy proc_flame#0@(2,1) | merge-buy proc_flame#2->2 | repair dir stove_baozi@(3,5)->W | repair dir belt_turbo@(3,4)->W | repair dir proc_ice@(3,3)->W | repair dir proc_stinky@(3,2)->W | repair dir belt_normal@(4,1)->S | refresh-free | buy proc_cumin#2@(4,4) | buy proc_ice#0@(4,3) | buy srv_catapult#1@(3,0) | buy proc_stinky#3@(4,2) | refresh-paid | lock proc_cumin#2 :: wok=1 rain=0 refresh=2
+  - W8 merge-buy stove_baozi#0->2 | merge-buy proc_cumin#1->2 | buy proc_cumin#2@(4,1) | buy srv_runner#3@(2,0) | refresh-free | buy belt_turbo#0@(1,5) | buy srv_runner#1@(4,0) | merge-buy srv_runner#3->3 | refresh-paid | buy proc_cumin#1@(1,4) | buy srv_runner#3@(2,0) | buy srv_frisbee#0@(4,0) | refresh-paid | merge-buy proc_ice#3->2 :: wok=1 rain=0 refresh=3
+  - W9 merge-buy proc_cumin#0->2 | repair dir belt_turbo@(1,5)->W | buy proc_cumin#3@(1,3) | buy srv_runner#2@(1,0) | buy srv_frisbee#1@(5,0) | refresh-free | merge-buy belt_turbo#2->2 | buy proc_fryer#1@(1,2) | buy proc_ice#0@(1,1) | buy proc_flame#3@(0,5) | refresh-paid | buy belt_turbo#0@(0,4) | buy proc_flame#2@(0,3) | refresh-paid | lock srv_frisbee#0 | lock srv_frisbee#2 :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_fryer#1->2 | repair dir proc_ice@(3,3)->N | repair belt@(2,3)N | merge-buy srv_frisbee#0->2 | repair dir belt_turbo@(5,1)->W | buy srv_frisbee#2@(5,0) | buy stove_bone#3@(3,5) | belt@(3,4)N | refresh-free | buy stove_hotpot#1@(4,5) | belt@(4,4)N | belt@(4,3)N | refresh-paid | refresh-paid | refresh-paid | merge-buy srv_runner#1->2 :: wok=1 rain=0 refresh=4
+  - W11 merge-buy proc_flame#3->2 | buy stove_xiaolong#2@(1,5) | belt@(1,4)N | buy srv_catapult#0@(2,0) | buy portal#1@(3,4) | repair dir portal@(6,1)->W | refresh-free | buy stove_baozi#2@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | buy stove_baozi#3@(0,5) | buy proc_flame#1@(2,3) | buy proc_mallet#0@(4,4) | refresh-paid :: wok=1 rain=0 refresh=2
+  - W12 merge-buy stove_baozi#0->3 | buy proc_cumin#2@(4,3) | buy srv_runner#3@(6,0) | buy proc_flame#1@(1,4) | refresh-free | merge-buy proc_flame#1->3 | repair belt@(2,3)N | repair belt@(1,4)N | repair belt@(0,3)N | merge-buy srv_catapult#0->2 | repair dir stove_baozi@(3,1)->W | buy stove_baozi#2@(2,5) | buy stove_bone#3@(5,5) | refresh-paid | buy srv_runner#0@(3,0) | buy proc_flame#1@(2,3) | buy splitter#3@(1,4) | refresh-paid | buy proc_flame#0@(5,4) | lock proc_flame#2 | refresh-paid | lock stove_bone#1 | refresh-paid | lock proc_stinky#3 :: wok=2 rain=1 refresh=5
+  - W13 merge-buy proc_flame#2->2 | repair belt@(5,4)N | merge-buy stove_bone#1->2 | merge-buy proc_stinky#3->2 | repair belt@(4,2)N | repair dir proc_cumin@(4,1)->N | buy splitter#0@(4,2) | refresh-free | merge-buy splitter#0->2 | repair belt@(1,4)N | refresh-paid | buy stove_bone#0@(5,5) | refresh-paid | buy proc_fryer#0@(1,4) | refresh-paid | buy stove_hotpot#0@(0,5) | refresh-paid | lock portal#0 | refresh-paid :: wok=1 rain=0 refresh=6
+  - W14 merge-buy proc_cumin#2->3 | repair belt@(2,4)N | repair belt@(4,3)N | repair belt@(1,3)N | merge-buy portal#0->2 | repair belt@(3,4)N | repair belt@(6,1)N | buy proc_fryer#3@(3,4) | buy proc_stinky#1@(2,4) | refresh-free | buy belt_turbo#2@(4,3) | buy splitter#3@(1,3) | refresh-paid | merge-buy belt_turbo#2->2 | repair belt@(0,4)N | merge-buy srv_runner#3->2 | repair dir portal@(6,3)->W | repair dir belt_normal@(6,1)->W | buy proc_stinky#1@(5,4) | refresh-paid | merge-buy stove_hotpot#2->2 :: wok=0 rain=1 refresh=3
+  - W15 merge-buy proc_stinky#2->2 | repair belt@(5,4)N | buy belt_turbo#1@(5,4) | buy srv_frisbee#3@(6,0) | refresh-free | buy proc_cat#1@(5,3) | buy proc_cumin#2@(5,2) | buy proc_spotlight#0@(4,5) | buy proc_ice#3@(0,4) | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(0,4)N | buy stove_baozi#0@(6,5) | belt@(6,4)N | buy portal#2@(0,4) | repair portal#159 role/dir | repair belt@(6,3)N | refresh-paid | lock proc_fryer#1 | refresh-paid | refresh-paid | lock proc_fryer#3 :: wok=1 rain=1 refresh=5
+  - W16 merge-buy proc_fryer#1->2 | repair belt@(3,4)N | buy proc_fryer#2@(3,4) | buy proc_fryer#3@(0,3) | buy portal#0@(0,2) | repair portal#134 role/dir | refresh-free | merge-buy stove_baozi#0->2 | merge-buy portal#2->3 | repair belt@(0,4)N | repair belt@(0,2)N | repair belt@(6,2)N | refresh-paid | buy proc_cumin#0@(0,4) | refresh-paid | refresh-paid | merge-buy srv_frisbee#2->2 | buy proc_cat#0@(0,2) | refresh-paid :: wok=1 rain=0 refresh=5
+  - W17 buy proc_mallet#1@(0,1) | merge-buy proc_mallet#2->2 | repair belt@(4,4)N | sell belt_normal@(6,1) | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | refresh-free | buy belt_turbo#1@(4,4) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(0,4)N | buy srv_runner#1@(6,0) | refresh-paid | merge-buy belt_turbo#2->3 | repair belt@(4,4)N | repair belt@(4,3)N | repair belt@(5,4)N | buy proc_spotlight#1@(6,1) | buy portal#3@(4,4) | repair portal#189 role/dir | refresh-paid | merge-buy proc_cat#2->2 | repair belt@(5,3)N | merge-buy proc_spotlight#3->2 | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W18 buy stove_xiaolong#1@(4,5) | buy proc_stinky#0@(4,3) | refresh-free | merge-buy proc_fryer#3->3 | repair belt@(3,4)N | repair belt@(1,4)N | repair belt@(0,3)N | merge-buy stove_xiaolong#1->2 | buy stove_baozi#2@(4,5) | buy splitter#0@(3,4) | refresh-paid | buy proc_ice#2@(1,4) | refresh-paid | merge-buy splitter#0->2 | repair belt@(3,4)N | buy proc_stinky#2@(3,4) | buy splitter#3@(5,4) | repair dir belt_normal@(6,4)->N | refresh-paid | buy proc_flame#3@(5,3) | refresh-paid | buy proc_cumin#3@(0,4) | buy belt_turbo#1@(0,3) | refresh-paid | buy proc_cumin#0@(6,4) :: wok=1 rain=1 refresh=6
+  - W19 buy proc_ice#3@(6,3) | sell belt_normal@(6,2) | buy proc_spotlight#2@(6,2) | refresh-free | refresh-paid | merge-buy proc_stinky#2->3 | repair belt@(3,4)N | repair belt@(2,4)N | repair belt@(4,3)N | buy portal#0@(3,4) | refresh-paid | buy proc_cat#1@(2,4) | buy proc_stinky#0@(4,3) | refresh-paid | merge-buy proc_cumin#3->2 | repair belt@(6,4)N | buy proc_fryer#1@(6,4) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W20 sell proc_ice@(1,4) | buy proc_cat#3@(1,4) | refresh-free | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(2,4)N | buy belt_turbo#0@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(2,4)N | buy splitter#1@(2,4) | refresh-paid :: wok=1 rain=1 refresh=9
+  - W21 refresh-free | refresh-paid | merge-buy splitter#0->3 | repair belt@(2,4)N | repair belt@(1,3)N | repair belt@(5,4)N | buy proc_ice#1@(2,4) | buy proc_stinky#2@(1,3) | refresh-paid | merge-buy portal#0->2 | repair belt@(3,4)N | refresh-paid | buy proc_cat#2@(3,4) | buy belt_turbo#0@(5,4) | refresh-paid | refresh-paid | sell proc_flame@(5,3) | buy proc_cat#0@(5,3) | refresh-paid | refresh-paid | merge-buy proc_cat#3->3 | repair belt@(3,4)N | repair belt@(1,4)N | repair belt@(5,3)N | buy proc_fryer#0@(3,4) | refresh-paid | buy belt_turbo#2@(1,4) :: wok=1 rain=0 refresh=9
+  - W22 merge-buy belt_turbo#2->2 | repair belt@(5,4)N | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-free | buy proc_flame#1@(5,4) | buy portal#0@(5,3) | repair belt@(4,4)N | repair portal#254 role/dir | repair dir proc_fryer@(6,4)->S | repair dir proc_ice@(6,3)->S | buy portal#2@(4,4) | refresh-paid | refresh-paid | merge-buy portal#1->2 | repair belt@(4,4)N | buy portal#2@(4,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W23 merge-buy proc_ice#3->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(6,3)N | merge-buy proc_stinky#1->2 | buy proc_spotlight#0@(4,3) | sell belt_normal@(3,3) | repair belt@(3,3)N | refresh-free | buy proc_cat#1@(3,3) | buy proc_flame#2@(2,4) | buy portal#0@(6,3) | repair portal#262 role/dir | repair dir proc_fryer@(6,4)->N | refresh-paid | refresh-paid | merge-buy proc_flame#0->2 | repair belt@(5,4)N | buy belt_turbo#2@(5,4) | refresh-paid | merge-buy proc_fryer#0->2 | repair belt@(6,4)N | buy splitter#3@(6,4) | refresh-paid | refresh-paid | merge-buy proc_spotlight#0->2 | repair belt@(4,3)N | repair dir portal@(4,4)->N | buy belt_turbo#1@(4,3) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W24 refresh-free | sell belt_turbo@(5,4) | buy proc_cat#0@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#1->2 | repair belt@(5,4)N | buy proc_cat#3@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W25 sell belt_turbo@(4,3) | buy proc_fryer#1@(4,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S3 seed=1 outcome=victory failWave=- gold=1700 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#0@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | merge-buy stove_baozi#1->2 | repair dir stove_baozi@(2,3)->N | buy stove_baozi#3@(3,3) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy stove_baozi#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | merge-buy stove_baozi#3->2 | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W4 buy stove_baozi#1@(4,5) | buy stove_baozi#3@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair dir stove_baozi@(1,5)->E | repair dir belt_normal@(1,4)->E | repair dir belt_normal@(1,3)->E | repair dir belt_normal@(1,2)->E | repair dir belt_normal@(1,1)->E | buy proc_cumin#2@(3,4) | refresh-free | merge-buy proc_cumin#3->2 | repair belt@(3,4)N | refresh-paid | lock stove_baozi#0 | lock stove_baozi#3 | refresh-paid | lock stove_baozi#2 :: wok=0 rain=0 refresh=3
+  - W5 merge-buy stove_baozi#0->3 | repair dir stove_baozi@(1,5)->N | buy stove_baozi#1@(3,5) | buy stove_baozi#2@(2,5) | merge-buy stove_baozi#3->2 | refresh-free | buy srv_runner#1@(2,0) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 merge-buy srv_runner#2->2 | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir belt_normal@(1,1)->W | repair dir belt_normal@(2,1)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy belt_turbo#0@(3,4) | buy stove_xiaolong#1@(3,5) | buy proc_flame#3@(3,3) | refresh-free | buy stove_baozi#0@(4,5) | refresh-paid | refresh-paid | lock proc_flame#3 :: wok=1 rain=0 refresh=3
+  - W7 merge-buy proc_flame#0->2 | repair dir stove_xiaolong@(3,5)->W | repair dir belt_turbo@(3,4)->W | repair dir belt_normal@(4,3)->N | buy proc_flame#1@(2,4) | buy srv_frisbee#2@(3,0) | buy proc_flame#3@(2,3) | refresh-free | buy belt_turbo#0@(2,2) | buy srv_runner#1@(2,0) | buy srv_runner#2@(4,0) | refresh-paid | buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | refresh-paid | merge-buy srv_runner#1->2 | lock belt_turbo#2 :: wok=1 rain=0 refresh=3
+  - W8 merge-buy stove_baozi#3->2 | merge-buy belt_turbo#0->2 | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->N | buy belt_turbo#1@(2,1) | buy belt_turbo#2@(4,4) | refresh-free | merge-buy proc_flame#0->2 | repair belt@(3,4)N | repair belt@(3,3)N | repair dir stove_xiaolong@(3,5)->N | repair belt@(2,4)N | buy proc_cumin#1@(3,4) | buy srv_runner#3@(2,0) | refresh-paid | merge-buy belt_turbo#0->2 | repair dir belt_normal@(5,4)->N | refresh-paid :: wok=1 rain=0 refresh=3
+  - W9 buy stove_baozi#0@(5,5) | buy stove_baozi#2@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | merge-buy stove_baozi#3->3 | move stove stove_baozi (4,5)->(4,5) | belt@(4,4)N | buy stove_xiaolong#1@(2,5) | refresh-free | buy proc_cumin#1@(3,3) | buy proc_fryer#3@(2,4) | buy belt_turbo#0@(4,4) | buy srv_frisbee#2@(4,0) | refresh-paid | merge-buy stove_xiaolong#1->2 | buy belt_turbo#2@(4,3) | refresh-paid | lock srv_frisbee#1 :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_cumin#2->2 | merge-buy srv_frisbee#1->2 | buy proc_ice#0@(4,2) | buy proc_flame#3@(4,1) | refresh-free | buy srv_runner#2@(4,0) | buy proc_stinky#0@(1,4) | buy srv_catapult#3@(5,0) | refresh-paid | merge-buy srv_runner#0->3 | buy proc_cumin#2@(1,3) | buy proc_cumin#3@(1,2) | refresh-paid | lock proc_cumin#0 :: wok=1 rain=0 refresh=3
+  - W11 merge-buy proc_cumin#0->3 | repair belt@(3,5)E | repair belt@(3,4)N | repair belt@(3,3)N | repair belt@(3,2)N | buy srv_ramen#2@(2,0) | buy stove_xiaolong#1@(5,5) | buy stove_bone#3@(6,5) | refresh-free | buy proc_spotlight#3@(1,3) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W12 buy srv_runner#0@(4,0) | buy srv_runner#2@(1,0) | buy proc_ice#1@(3,5) | merge-buy proc_ice#3->2 | refresh-free | merge-buy belt_turbo#2->3 | repair belt@(2,2)N | repair belt@(4,4)N | repair belt@(4,3)N | buy proc_ice#0@(3,4) | buy splitter#1@(3,3) | buy proc_mallet#3@(3,2) | refresh-paid | refresh-paid | merge-buy srv_runner#0->2 | refresh-paid :: wok=1 rain=0 refresh=4
+  - W13 buy stove_baozi#2@(3,5) | buy belt_turbo#3@(2,2) | buy srv_runner#1@(4,0) | buy srv_catapult#0@(6,0) | refresh-free | buy proc_ice#3@(4,4) | refresh-paid | merge-buy srv_catapult#2->2 | buy proc_cumin#1@(4,3) | buy proc_fryer#0@(1,1) | refresh-paid | buy proc_flame#2@(5,4) | buy splitter#3@(5,3) | repair dir belt_normal@(6,4)->N | refresh-paid | lock proc_fryer#0 | lock proc_flame#1 | lock proc_flame#3 | refresh-paid :: wok=1 rain=0 refresh=5
+  - W14 merge-buy proc_fryer#0->2 | repair belt@(2,4)N | merge-buy proc_flame#1->3 | repair belt@(2,3)N | repair belt@(5,4)N | repair dir belt_normal@(5,1)->N | buy proc_flame#3@(2,4) | refresh-free | buy srv_runner#2@(6,0) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(3,4)N | repair belt@(4,4)N | refresh-paid | buy proc_flame#2@(3,4) | refresh-paid | buy belt_turbo#2@(2,3) | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(3,4)N | refresh-paid :: wok=1 rain=1 refresh=6
+  - W15 buy portal#1@(3,4) | sell belt_normal@(0,5) | buy stove_hotpot#2@(0,5) | refresh-free | merge-buy belt_turbo#3->2 | repair belt@(2,3)N | merge-buy splitter#1->2 | repair belt@(5,3)N | buy proc_flame#0@(2,3) | refresh-paid | buy proc_fryer#0@(4,4) | buy proc_flame#1@(5,4) | buy proc_mallet#3@(5,3) | refresh-paid | merge-buy srv_runner#1->2 | lock portal#2 :: wok=1 rain=0 refresh=3
+  - W16 merge-buy proc_mallet#1->2 | repair belt@(5,3)N | merge-buy portal#2->2 | repair belt@(3,4)N | buy srv_runner#3@(6,0) | refresh-free | merge-buy proc_flame#1->2 | repair belt@(5,4)N | buy portal#3@(3,4) | refresh-paid | buy portal#0@(5,4) | repair portal#160 role/dir | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W17 buy proc_flame#3@(5,3) | sell belt_normal@(0,4) | repair belt@(0,4)N | refresh-free | buy proc_cumin#1@(5,2) | buy proc_flame#0@(5,1) | refresh-paid | buy proc_ice#3@(0,4) | refresh-paid | merge-buy proc_cumin#2->2 | repair belt@(4,3)N | buy proc_cumin#3@(4,3) | buy belt_turbo#0@(0,3) | refresh-paid | buy proc_cumin#3@(0,2) | buy proc_mallet#0@(0,1) | buy splitter#1@(6,4) | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair dir belt_normal@(6,3)->N | refresh-paid :: wok=1 rain=0 refresh=6
+  - W18 buy proc_stinky#0@(2,4) | buy splitter#1@(2,3) | buy proc_mallet#2@(6,3) | sell belt_normal@(6,2) | repair belt@(6,2)N | refresh-free | merge-buy proc_cumin#0->2 | repair belt@(4,3)N | merge-buy portal#3->3 | repair belt@(3,4)N | repair belt@(5,4)N | refresh-paid | buy proc_cumin#3@(3,4) | buy proc_ice#2@(4,3) | refresh-paid | merge-buy proc_ice#2->3 | repair belt@(4,3)N | repair belt@(4,2)N | repair belt@(0,4)N | buy proc_cumin#0@(4,3) | refresh-paid | buy proc_ice#0@(4,2) | refresh-paid | lock proc_stinky#0 :: wok=0 rain=0 refresh=5
+  - W19 merge-buy proc_stinky#0->2 | repair belt@(2,4)N | buy proc_cat#2@(2,4) | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-free | merge-buy splitter#3->2 | repair belt@(6,4)N | refresh-paid | merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair belt@(4,3)N | repair belt@(5,2)N | buy portal#1@(3,4) | repair portal#209 role/dir | buy portal#3@(4,3) | repair portal#187 role/dir | refresh-paid | buy proc_flame#3@(5,2) | buy proc_stinky#1@(0,4) | refresh-paid :: wok=0 rain=0 refresh=4
+  - W20 buy proc_stinky#3@(6,4) | refresh-free | buy splitter#2@(6,2) | refresh-paid | merge-buy proc_mallet#3->2 | repair belt@(6,3)N | buy proc_flame#1@(6,3) | buy splitter#2@(6,1) | sell belt_normal@(5,4) | buy proc_spotlight#0@(5,4) | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(6,3)N | refresh-paid | merge-buy proc_spotlight#3->2 | repair belt@(5,4)N | lock proc_stinky#0 | refresh-paid | refresh-paid | lock portal#3 | refresh-paid | lock portal#2 | refresh-paid :: wok=1 rain=1 refresh=8
+  - W21 merge-buy proc_stinky#0->2 | repair belt@(6,4)N | merge-buy portal#2->2 | repair portal#209 role/dir | repair belt@(4,3)N | buy proc_stinky#1@(4,3) | buy portal#3@(6,4) | repair belt@(3,4)N | refresh-free | sell belt_normal@(6,3) | refresh-paid | refresh-paid | refresh-paid | buy proc_ice#1@(3,4) | refresh-paid | refresh-paid | buy proc_flame#1@(5,4) | refresh-paid | refresh-paid | buy proc_flame#1@(6,3) | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(5,4)N :: wok=0 rain=0 refresh=9
+  - W22 buy proc_fryer#0@(5,4) | sell belt_turbo@(0,3) | buy belt_turbo#2@(0,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#2->3 | repair belt@(3,3)N | repair belt@(2,3)N | repair dir proc_flame@(6,3)->S | buy proc_cat#1@(3,3) | buy belt_turbo#3@(2,3) | refresh-paid | buy proc_spotlight#2@(6,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#3->2 | repair belt@(2,3)N | buy proc_flame#1@(2,3) :: wok=0 rain=0 refresh=9
+  - W23 merge-buy proc_cat#3->2 | repair belt@(2,4)N | buy proc_cumin#1@(2,4) | sell proc_cumin@(2,4) | repair belt@(2,4)N | refresh-free | buy proc_flame#1@(2,4) | refresh-paid | merge-buy proc_flame#2->3 | repair belt@(2,4)N | repair belt@(2,3)N | buy splitter#1@(2,4) | refresh-paid | merge-buy proc_fryer#3->2 | repair belt@(5,4)N | buy proc_flame#0@(2,3) | buy portal#1@(5,4) | refresh-paid | refresh-paid | merge-buy portal#3->2 | repair belt@(5,4)N | buy proc_cat#1@(5,4) | refresh-paid | buy splitter#2@(6,3) | refresh-paid | refresh-paid | merge-buy proc_ice#0->2 | repair belt@(3,4)N | refresh-paid | buy belt_turbo#0@(3,4) :: wok=0 rain=0 refresh=9
+  - W24 sell proc_flame@(2,3) | buy proc_flame#1@(2,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#0->2 | repair belt@(2,4)N | buy proc_mallet#3@(2,4) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W25 sell belt_turbo@(3,4) | buy proc_cat#0@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(5,4)N | buy belt_turbo#3@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W26 sell proc_flame@(2,3) | buy proc_cat#2@(2,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W27 refresh-free | sell belt_turbo@(5,4) | buy proc_fryer#2@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+- S3 seed=42 outcome=victory failWave=- gold=1708 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy stove_baozi#2@(2,3) | belt@(2,2)N | belt@(2,1)N | repair dir stove_baozi@(2,3)->E | repair dir belt_normal@(2,2)->E | repair dir belt_normal@(2,1)->E | buy proc_cumin#0@(2,2) | merge-buy proc_cumin#1->2 | repair belt@(3,2)N | refresh-free | merge-buy stove_baozi#0->2 | repair dir stove_baozi@(2,3)->N :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (2,5)->(2,5) | belt@(2,4)N | belt@(2,3)N | buy proc_cumin#0@(3,2) | buy proc_cumin#1@(2,4) | refresh-free | merge-buy proc_cumin#1->2 | repair belt@(2,4)N | buy srv_runner#0@(2,0) | refresh-paid :: wok=0 rain=0 refresh=2
+  - W4 merge-buy srv_runner#0->2 | repair belt@(1,5)W | repair belt@(1,4)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir belt_normal@(2,1)->W | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(1,4)->N | repair dir belt_normal@(1,5)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | buy srv_runner#1@(3,0) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W5 buy stove_baozi#0@(3,5) | belt@(3,4)N | belt@(3,3)N | buy stove_baozi#3@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | repair dir stove_baozi@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy srv_runner#1@(2,0) | refresh-free | merge-buy srv_runner#2->2 | buy proc_cumin#1@(3,4) | refresh-paid | lock stove_baozi#3 | refresh-paid | lock stove_baozi#0 :: wok=0 rain=1 refresh=3
+  - W6 merge-buy stove_baozi#0->2 | buy stove_baozi#3@(4,5) | buy belt_turbo#2@(3,3) | buy srv_runner#1@(3,0) | refresh-free | buy proc_cumin#2@(2,4) | buy srv_runner#1@(2,0) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=3
+  - W7 buy stove_baozi#3@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W | buy belt_turbo#0@(2,3) | buy proc_flame#1@(2,1) | merge-buy proc_flame#2->2 | repair belt@(3,1)N | refresh-free | merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair belt@(3,2)N | repair belt@(2,4)N | merge-buy srv_runner#0->3 | repair dir belt_normal@(3,1)->W | buy srv_runner#1@(3,0) | buy srv_runner#3@(2,0) | refresh-paid | merge-buy srv_runner#1->2 :: wok=1 rain=0 refresh=2
+  - W8 buy proc_flame#0@(3,4) | buy proc_flame#1@(3,2) | buy srv_frisbee#2@(3,0) | buy srv_sniper#3@(2,0) | refresh-free | buy proc_cumin#0@(3,1) | buy srv_runner#2@(4,0) | buy srv_runner#3@(5,0) | buy srv_frisbee#1@(6,0) | refresh-paid | lock srv_frisbee#1 | lock srv_frisbee#2 :: wok=1 rain=0 refresh=2
+  - W9 merge-buy stove_baozi#0->3 | move stove stove_baozi (6,5)->(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | merge-buy srv_frisbee#1->2 | repair belt@(5,5)W | repair dir belt_normal@(5,5)->N | repair dir stove_baozi@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | buy srv_frisbee#2@(6,0) | buy proc_stinky#3@(2,4) | refresh-free | merge-buy srv_runner#3->2 | buy stove_baozi#0@(3,5) | refresh-paid | buy srv_runner#0@(5,0) | refresh-paid | buy proc_cumin#3@(4,4) | buy proc_fryer#0@(4,3) :: wok=1 rain=0 refresh=3
+  - W10 merge-buy proc_cumin#3->2 | repair dir belt_normal@(5,4)->N | buy proc_ice#0@(4,2) | buy splitter#1@(4,1) | buy portal#2@(1,5) | refresh-free | buy proc_cumin#3@(1,4) | buy stove_xiaolong#0@(4,5) | belt@(4,4)N | refresh-paid | buy proc_fryer#3@(4,4) | buy proc_ice#0@(1,3) | lock proc_ice#1 | refresh-paid | lock proc_fryer#2 | lock belt_turbo#3 | refresh-paid :: wok=1 rain=0 refresh=4
+  - W11 merge-buy proc_fryer#2->2 | merge-buy belt_turbo#3->2 | repair belt@(3,3)N | merge-buy proc_ice#1->2 | repair dir proc_cumin@(1,4)->S | merge-buy portal#0->2 | repair dir proc_cumin@(1,4)->N | refresh-free | refresh-paid | refresh-paid | buy proc_fryer#0@(3,3) | refresh-paid | refresh-paid | buy proc_cumin#0@(1,2) | refresh-paid | buy proc_ice#0@(1,1) :: wok=1 rain=0 refresh=6
+  - W12 buy stove_baozi#1@(2,5) | buy proc_fryer#2@(5,5) | buy stove_bone#0@(1,5) | refresh-free | merge-buy proc_cumin#3->2 | repair belt@(1,4)N | buy proc_ice#0@(1,4) | refresh-paid | merge-buy proc_flame#3->2 | repair belt@(3,4)N | buy splitter#2@(3,4) | refresh-paid | buy proc_flame#3@(5,4) | refresh-paid | lock proc_fryer#0 | refresh-paid | refresh-paid | lock stove_baozi#1 :: wok=1 rain=0 refresh=6
+  - W13 merge-buy stove_baozi#1->2 | merge-buy proc_fryer#0->2 | repair dir stove_baozi@(6,5)->N | buy belt_turbo#2@(5,3) | refresh-free | buy proc_spotlight#2@(3,5) | refresh-paid | buy stove_baozi#3@(5,5) | refresh-paid | refresh-paid | buy proc_cumin#2@(5,2) | refresh-paid | refresh-paid | buy belt_turbo#3@(5,1) | buy proc_flame#2@(0,5) :: wok=1 rain=0 refresh=6
+  - W14 merge-buy belt_turbo#0->2 | repair belt@(5,3)N | merge-buy splitter#2->2 | repair belt@(3,4)N | buy proc_cumin#3@(3,4) | refresh-free | merge-buy proc_cumin#2->3 | repair belt@(3,4)N | repair belt@(5,2)N | buy belt_turbo#3@(3,4) | buy splitter#1@(5,3) | repair dir belt_normal@(6,3)->N | refresh-paid | merge-buy proc_flame#0->3 | repair belt@(3,2)N | repair belt@(5,4)N | buy proc_cumin#2@(3,2) | buy stove_bone#1@(0,5) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(1,4)N | refresh-paid | lock stove_bone#3 | refresh-paid :: wok=0 rain=0 refresh=5
+  - W15 merge-buy stove_bone#1->2 | buy proc_stinky#2@(1,4) | buy stove_bone#3@(1,5) | sell belt_normal@(0,4) | refresh-free | buy stove_baozi#2@(0,5) | belt@(0,4)N | buy proc_fryer#1@(5,4) | refresh-paid | buy splitter#1@(5,2) | repair dir belt_normal@(6,2)->N | refresh-paid | refresh-paid | buy proc_cumin#0@(0,4) | buy proc_mallet#2@(0,3) | refresh-paid | buy proc_mallet#0@(0,2) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W16 merge-buy stove_baozi#3->2 | merge-buy proc_cumin#2->2 | repair belt@(0,4)N | buy proc_fryer#0@(0,4) | buy portal#1@(0,1) | repair dir proc_cumin@(3,1)->N | repair dir proc_flame@(2,1)->N | repair belt@(4,4)N | repair dir stove_xiaolong@(4,5)->N | repair portal#103 role/dir | refresh-free | merge-buy splitter#0->2 | repair belt@(5,3)N | merge-buy proc_stinky#3->2 | repair belt@(1,4)N | buy stove_xiaolong#1@(5,5) | refresh-paid | buy belt_turbo#2@(4,4) | refresh-paid | lock proc_mallet#2 | refresh-paid | lock proc_mallet#1 :: wok=1 rain=0 refresh=4
+  - W17 merge-buy proc_mallet#0->2 | repair belt@(0,3)N | buy proc_mallet#1@(5,3) | buy proc_mallet#2@(0,3) | sell belt_normal@(6,4) | repair belt@(6,4)N | refresh-free | buy portal#3@(6,4) | refresh-paid | merge-buy belt_turbo#3->3 | repair belt@(3,4)N | repair belt@(2,3)N | repair belt@(4,4)N | refresh-paid | buy splitter#3@(3,4) | refresh-paid | merge-buy portal#0->3 | repair belt@(1,3)N | repair dir proc_ice@(1,1)->N | repair belt@(0,1)N | repair belt@(6,4)N | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W18 buy proc_cumin#3@(2,3) | buy belt_turbo#0@(4,4) | buy belt_turbo#1@(1,4) | buy proc_ice#2@(1,3) | refresh-free | sell belt_normal@(6,3) | buy proc_spotlight#0@(6,3) | refresh-paid | merge-buy proc_fryer#2->3 | repair belt@(4,3)N | repair belt@(5,4)N | repair belt@(0,4)N | merge-buy proc_spotlight#3->2 | buy proc_flame#0@(4,3) | buy proc_ice#1@(5,4) | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(4,4)N :: wok=1 rain=0 refresh=3
+  - W19 merge-buy proc_mallet#1->2 | repair belt@(5,3)N | buy proc_spotlight#0@(3,5) | refresh-free | buy proc_flame#0@(4,4) | buy splitter#2@(5,3) | sell belt_normal@(6,2) | repair belt@(6,2)N | refresh-paid | merge-buy stove_xiaolong#2->2 | buy proc_mallet#3@(0,4) | refresh-paid | merge-buy splitter#3->3 | repair belt@(3,4)N | repair belt@(5,3)N | repair belt@(5,2)N | buy stove_baozi#0@(5,5) | refresh-paid | buy proc_fryer#0@(3,4) | buy belt_turbo#1@(5,3) | refresh-paid | lock proc_flame#2 | refresh-paid | lock proc_ice#0 :: wok=0 rain=0 refresh=6
+  - W20 merge-buy proc_ice#0->3 | repair belt@(4,2)N | repair belt@(1,3)N | repair belt@(5,4)N | merge-buy proc_flame#2->2 | repair belt@(4,4)N | buy proc_fryer#1@(1,3) | refresh-free | refresh-paid | buy proc_cumin#1@(5,4) | refresh-paid | sell belt_normal@(6,1) | repair belt@(6,1)N | refresh-paid | buy belt_turbo#1@(5,2) | buy proc_mallet#3@(0,1) | refresh-paid | merge-buy proc_fryer#3->2 | repair belt@(3,4)N | refresh-paid | merge-buy proc_cumin#3->2 | repair belt@(5,4)N | buy proc_fryer#1@(3,4) | refresh-paid | refresh-paid | buy proc_cumin#3@(5,4) | refresh-paid :: wok=1 rain=0 refresh=9
+  - W21 merge-buy proc_mallet#1->3 | repair belt@(0,4)N | repair belt@(0,3)N | repair belt@(0,2)N | buy portal#3@(0,4) | sell belt_normal@(6,4) | buy proc_spotlight#2@(6,4) | refresh-free | buy proc_cat#1@(0,3) | buy splitter#0@(0,2) | buy proc_stinky#2@(6,2) | refresh-paid | buy splitter#2@(6,1) | buy portal#0@(4,4) | repair portal#240 role/dir | refresh-paid | lock proc_spotlight#2 | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(5,3)N | refresh-paid :: wok=1 rain=0 refresh=5
+  - W22 merge-buy proc_spotlight#2->2 | buy proc_cat#0@(5,3) | buy proc_cumin#3@(4,2) | buy stove_xiaolong#1@(3,5) | refresh-free | merge-buy splitter#1->2 | repair belt@(0,2)N | sell belt_normal@(0,2) | repair belt@(0,2)N | refresh-paid | buy proc_flame#1@(0,2) | refresh-paid | merge-buy proc_cumin#0->3 | repair belt@(2,3)N | repair belt@(4,2)N | repair belt@(5,4)N | refresh-paid | refresh-paid | buy splitter#1@(2,3) | refresh-paid | buy proc_flame#3@(5,4) | buy proc_stinky#0@(4,2) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W23 merge-buy proc_cat#0->2 | repair belt@(5,3)N | merge-buy proc_flame#1->2 | repair belt@(5,4)N | merge-buy proc_stinky#2->2 | repair belt@(4,2)N | buy proc_cat#3@(5,4) | refresh-free | buy proc_cat#1@(5,3) | refresh-paid | buy splitter#0@(4,2) | merge-buy splitter#3->2 | repair belt@(2,3)N | sell belt_normal@(2,3) | buy proc_spotlight#1@(2,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_cat#3->2 | repair belt@(5,4)N | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W24 buy proc_flame#2@(5,4) | sell proc_flame@(5,4) | buy splitter#1@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=9
+  - W25 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+  - W27 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=9
+  - W28 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=0 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+- S3 seed=99 outcome=defeat failWave=2 gold=4 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy belt_turbo#2@(3,5) | repair belt@(3,4)N | buy srv_runner#1@(2,0) | merge-buy srv_runner#3->2 | repair belt@(2,5)W | repair belt@(2,4)W | repair belt@(2,3)W | refresh-free :: wok=1 rain=1 refresh=1
+- S3 seed=2026 outcome=defeat failWave=2 gold=7 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | buy srv_runner#3@(2,0) | refresh-free | merge-buy srv_runner#0->2 :: wok=1 rain=1 refresh=1
+- S4 seed=20261226 outcome=victory failWave=- gold=1619 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy proc_cumin#0@(3,5) | repair belt@(3,4)N | buy belt_turbo#1@(3,4) | refresh-free | merge-buy proc_cumin#2->2 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W3 buy srv_catapult#3@(2,0) | buy srv_runner#1@(4,0) | merge-buy srv_runner#2->2 | repair belt@(2,4)W | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair dir belt_normal@(2,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(2,4)->N | refresh-free :: wok=0 rain=0 refresh=1
+  - W4 buy srv_frisbee#2@(3,0) | buy srv_runner#3@(4,0) | buy proc_cumin#0@(2,4) | buy proc_cumin#1@(2,3) | refresh-free | merge-buy proc_cumin#0->2 | refresh-paid :: wok=0 rain=0 refresh=2
+  - W5 buy proc_cumin#2@(2,2) | buy stove_bone#1@(3,5) | buy stove_bone#3@(2,5) | belt@(2,4)N | belt@(2,3)N | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W6 buy proc_cumin#3@(2,4) | buy stove_xiaolong#1@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | buy belt_turbo#2@(2,3) | buy stove_baozi#0@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | repair belt@(0,5)W | repair belt@(0,4)W | repair belt@(0,3)W | repair belt@(0,2)W | repair dir belt_normal@(1,1)->W | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | repair dir belt_normal@(0,5)->N | refresh-free | lock stove_baozi#3 :: wok=0 rain=0 refresh=1
+  - W7 merge-buy proc_cumin#2->3 | repair belt@(3,2)N | repair belt@(2,4)N | repair belt@(2,2)N | merge-buy belt_turbo#0->2 | repair belt@(3,4)N | merge-buy stove_baozi#3->2 | buy srv_catapult#1@(1,0) | refresh-free | buy stove_xiaolong#2@(1,5) | buy proc_ice#0@(3,4) | buy proc_ice#1@(3,2) | refresh-paid | refresh-paid | lock srv_catapult#2 | lock proc_ice#1 :: wok=0 rain=0 refresh=3
+  - W8 merge-buy srv_catapult#0->2 | repair dir proc_flame@(3,1)->N | repair dir stove_bone@(2,5)->W | repair dir belt_normal@(2,4)->W | repair dir belt_turbo@(2,3)->W | repair dir belt_normal@(2,2)->W | repair dir belt_normal@(2,1)->W | merge-buy proc_ice#1->2 | repair belt@(3,4)N | buy srv_frisbee#3@(2,0) | buy srv_catapult#2@(5,0) | refresh-free | buy srv_runner#3@(6,0) | buy proc_flame#0@(3,4) | refresh-paid | merge-buy stove_bone#0->2 | move stove stove_bone (5,5)->(5,5) :: wok=1 rain=0 refresh=2
+  - W9 repair belt@(5,4)N | repair belt@(5,3)N | repair belt@(5,2)N | repair belt@(5,1)N | merge-buy srv_runner#1->2 | buy srv_runner#3@(6,0) | buy proc_cumin#0@(2,4) | buy proc_stinky#2@(2,2) | refresh-free | buy stove_baozi#3@(3,5) | buy portal#0@(2,1) | refresh-paid | merge-buy portal#0->2 | repair belt@(6,1)N | refresh-paid :: wok=0 rain=0 refresh=3
+  - W10 merge-buy stove_xiaolong#1->2 | buy proc_ice#0@(4,4) | buy stove_baozi#3@(2,5) | buy portal#2@(4,3) | repair portal#80 role/dir | refresh-free | merge-buy srv_frisbee#3->2 | repair dir stove_baozi@(3,5)->W | repair dir proc_flame@(3,4)->W | repair dir stove_baozi@(3,3)->W | repair dir proc_ice@(3,2)->W | repair dir proc_flame@(3,1)->W | merge-buy stove_baozi#0->2 | move stove stove_baozi (6,5)->(6,5) | belt@(6,4)N | belt@(6,3)N | buy stove_xiaolong#2@(3,5) | refresh-paid | buy proc_ice#1@(4,2) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=4
+  - W11 merge-buy proc_flame#2->2 | repair belt@(3,4)N | buy belt_turbo#3@(3,4) | buy stove_baozi#0@(2,5) | buy portal#1@(4,1) | refresh-free | merge-buy portal#1->3 | repair belt@(4,3)N | repair belt@(4,1)N | repair belt@(6,2)N | buy stove_xiaolong#3@(1,5) | buy proc_fryer#0@(4,3) | refresh-paid | lock stove_xiaolong#0 | refresh-paid :: wok=0 rain=0 refresh=3
+  - W12 merge-buy stove_xiaolong#0->2 | buy belt_turbo#2@(4,1) | buy proc_fryer#3@(1,4) | buy stove_baozi#1@(3,5) | refresh-free | buy srv_frisbee#3@(3,0) | buy proc_cumin#2@(1,3) | refresh-paid | merge-buy stove_baozi#2->3 | buy stove_baozi#3@(3,5) | refresh-paid | merge-buy proc_cumin#3->2 | merge-buy proc_fryer#1->2 | repair belt@(1,4)N :: wok=0 rain=0 refresh=3
+  - W13 buy stove_baozi#0@(2,5) | belt@(2,4)N | merge-buy stove_baozi#2->2 | buy proc_mallet#1@(2,4) | refresh-free | buy splitter#1@(1,4) | buy proc_cumin#3@(1,2) | buy stove_bone#2@(3,5) | refresh-paid | buy proc_cumin#1@(1,1) | buy stove_xiaolong#3@(6,5) | buy portal#0@(5,4) | repair portal#94 role/dir | refresh-paid | merge-buy proc_cumin#3->2 | repair dir proc_ice@(3,2)->N | repair dir stove_baozi@(3,3)->N | repair dir proc_stinky@(2,2)->N | repair dir belt_turbo@(2,3)->N | repair belt@(1,2)N | refresh-paid :: wok=0 rain=0 refresh=4
+  - W14 buy proc_mallet#0@(1,2) | merge-buy proc_mallet#3->2 | repair belt@(2,4)N | buy proc_stinky#2@(2,4) | refresh-free | buy proc_flame#1@(5,3) | buy proc_fryer#0@(5,2) | refresh-paid | refresh-paid | buy proc_mallet#0@(5,1) | buy portal#2@(0,5) | repair portal#132 role/dir | refresh-paid | lock proc_ice#1 :: wok=1 rain=0 refresh=4
+  - W15 merge-buy proc_ice#0->2 | repair belt@(4,4)N | buy proc_ice#1@(4,4) | refresh-free | merge-buy portal#0->2 | buy proc_cumin#2@(0,4) | buy stove_baozi#3@(0,5) | refresh-paid | buy proc_cat#3@(0,3) | refresh-paid | refresh-paid | buy proc_flame#0@(0,2) | buy portal#2@(6,4) | repair belt@(5,4)N | refresh-paid :: wok=0 rain=0 refresh=5
+  - W16 merge-buy proc_stinky#2->2 | repair belt@(2,4)N | buy splitter#1@(2,4) | buy proc_ice#3@(5,4) | refresh-free | merge-buy proc_flame#1->2 | repair belt@(5,3)N | buy proc_cat#2@(5,3) | refresh-paid | merge-buy proc_cat#2->2 | repair belt@(5,3)N :: wok=0 rain=0 refresh=2
+  - W17 merge-buy belt_turbo#0->2 | repair belt@(3,4)N | buy proc_flame#2@(3,4) | buy proc_stinky#1@(5,3) | refresh-free | merge-buy splitter#1->2 | repair belt@(2,4)N | buy belt_turbo#3@(2,4) | refresh-paid | buy proc_fryer#3@(6,3) | buy proc_mallet#2@(6,2) | refresh-paid | buy splitter#3@(6,1) | refresh-paid | merge-buy proc_ice#2->3 | repair belt@(4,4)N | repair belt@(4,2)N | repair belt@(5,4)N | buy splitter#0@(4,4) | lock splitter#3 | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=6
+  - W18 merge-buy splitter#3->2 | repair belt@(4,4)N | buy proc_cumin#2@(4,4) | buy proc_flame#0@(4,2) | refresh-free | merge-buy proc_cumin#1->3 | repair belt@(4,4)N | repair belt@(0,4)N | merge-buy proc_flame#0->3 | repair belt@(3,4)N | repair belt@(4,2)N | repair belt@(0,2)N | buy proc_stinky#2@(3,4) | refresh-paid | buy portal#1@(4,4) | refresh-paid | merge-buy proc_fryer#1->2 | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(3,4)N | refresh-paid | lock proc_mallet#0 :: wok=1 rain=0 refresh=5
+  - W19 merge-buy proc_mallet#0->2 | buy proc_mallet#1@(3,4) | sell belt_normal@(5,4) | repair belt@(5,4)N | refresh-free | buy proc_fryer#1@(4,2) | refresh-paid | buy proc_cumin#2@(5,4) | refresh-paid | buy proc_flame#2@(0,4) | buy proc_stinky#3@(0,2) | refresh-paid | buy splitter#1@(6,3) | buy proc_mallet#2@(6,2) | refresh-paid | merge-buy portal#2->2 | repair belt@(4,4)N | refresh-paid :: wok=1 rain=0 refresh=6
+  - W20 merge-buy proc_mallet#1->3 | repair belt@(3,4)N | buy proc_cumin#0@(3,4) | buy proc_ice#3@(4,4) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | repair belt@(5,4)N | buy proc_cumin#3@(3,4) | buy proc_spotlight#0@(1,3) | refresh-paid | buy splitter#1@(5,4) | buy belt_turbo#3@(6,2) | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#1->3 | repair belt@(1,4)N | repair belt@(5,4)N | buy proc_flame#2@(5,4) | buy proc_cat#0@(1,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W21 buy proc_cat#3@(6,3) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#0->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair dir proc_cat@(6,3)->S | merge-buy proc_cat#2->2 | repair belt@(1,4)N | buy splitter#3@(2,4) | buy portal#1@(2,3) | repair portal#143 role/dir | refresh-paid | buy belt_turbo#2@(1,4) | buy proc_mallet#1@(6,3) | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W22 merge-buy proc_flame#1->2 | repair belt@(5,4)N | buy proc_flame#3@(5,4) | sell proc_cumin@(3,4) | buy proc_spotlight#0@(3,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W23 merge-buy proc_spotlight#2->2 | repair belt@(3,4)N | buy belt_turbo#1@(3,4) | refresh-free | sell proc_ice@(4,4) | buy proc_spotlight#3@(4,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(1,4)N | refresh-paid | buy proc_ice#3@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W24 refresh-free | sell proc_flame@(5,4) | buy proc_cumin#1@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W25 refresh-free | refresh-paid | sell proc_cumin@(5,4) | buy belt_turbo#1@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W26 refresh-free | refresh-paid | refresh-paid | sell proc_ice@(1,4) | buy proc_stinky#2@(1,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W27 sell belt_turbo@(5,4) | buy belt_turbo#3@(5,4) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W28 merge-buy proc_stinky#3->3 | repair belt@(2,2)N | repair belt@(1,4)N | repair belt@(5,3)N | buy proc_flame#0@(2,2) | buy proc_flame#1@(5,3) | buy proc_ice#2@(1,4) | refresh-free | sell belt_turbo@(5,4) | repair belt@(5,4)N | refresh-paid | merge-buy proc_flame#2->2 | repair belt@(5,3)N | buy proc_stinky#0@(5,4) | refresh-paid | buy splitter#0@(5,3) | merge-buy splitter#2->2 | repair belt@(2,4)N | buy proc_stinky#3@(2,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | sell proc_ice@(1,4) | buy proc_flame#3@(1,4) | refresh-paid | refresh-paid | merge-buy proc_stinky#2->2 | repair belt@(5,4)N | buy proc_fryer#1@(5,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W30 refresh-free | sell proc_flame@(1,4) | buy proc_mallet#2@(1,4) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#3->3 | repair belt@(4,3)N | repair belt@(5,4)N | buy splitter#1@(4,3) | buy proc_cat#0@(5,4) | refresh-paid | merge-buy proc_mallet#2->2 | repair belt@(1,4)N | buy proc_fryer#1@(1,4) | buy proc_cat#0@(6,3) | refresh-paid | merge-buy proc_cat#2->3 | repair belt@(5,4)N | repair belt@(0,3)N | buy splitter#0@(5,4) | repair belt@(6,3)N | repair dir portal@(6,4)->N | buy proc_fryer#1@(0,3) | refresh-paid | buy portal#0@(6,3) | refresh-paid | merge-buy splitter#0->2 | repair belt@(5,4)N | buy proc_cat#2@(5,4) | refresh-paid :: wok=1 rain=1 refresh=9
+- S4 seed=1 outcome=defeat failWave=5 gold=11 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#2@(2,0) | refresh-free | merge-buy srv_runner#1->2 | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy srv_runner#1@(3,0) | buy srv_runner#2@(2,0) | merge-buy srv_runner#3->2 | refresh-free | buy srv_runner#1@(3,0) | refresh-paid :: wok=0 rain=1 refresh=2
+  - W4 buy srv_runner#1@(2,0) | buy stove_xiaolong#0@(2,5) | belt@(2,4)N | buy proc_ice#2@(3,4) | refresh-free | buy proc_cumin#0@(3,3) | refresh-paid | merge-buy srv_runner#0->3 | lock proc_cumin#1 :: wok=0 rain=1 refresh=2
+  - W5 merge-buy proc_cumin#1->2 | repair dir stove_baozi@(3,5)->W | repair dir proc_ice@(3,4)->W | buy belt_turbo#2@(2,4) | buy belt_turbo#3@(2,3) | refresh-free | buy srv_runner#0@(3,0) | refresh-paid | merge-buy belt_turbo#2->2 :: wok=1 rain=1 refresh=2
+- S4 seed=42 outcome=victory failWave=- gold=1066 hp=100
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_frisbee#3@(2,0) | buy proc_cumin#0@(3,5) | repair belt@(3,4)N | merge-buy proc_cumin#1->2 | refresh-free | refresh-paid :: wok=0 rain=0 refresh=2
+  - W3 buy srv_runner#0@(4,0) | buy proc_cumin#1@(3,4) | buy stove_xiaolong#2@(3,5) | refresh-free | buy proc_cumin#1@(2,5) | repair belt@(2,4)N | repair belt@(2,3)N | repair belt@(2,2)N | repair belt@(2,1)N :: wok=0 rain=0 refresh=1
+  - W4 merge-buy srv_runner#0->2 | repair dir stove_xiaolong@(3,5)->W | repair dir proc_cumin@(3,4)->W | repair dir stove_baozi@(3,3)->W | repair dir proc_cumin@(3,2)->W | repair dir proc_flame@(3,1)->W | buy srv_runner#1@(3,0) | buy srv_runner#3@(4,0) | buy stove_xiaolong#2@(4,5) | belt@(4,4)N | belt@(4,3)N | belt@(4,2)N | belt@(4,1)N | refresh-free | lock srv_runner#0 | lock srv_runner#1 :: wok=0 rain=0 refresh=1
+  - W5 merge-buy srv_runner#0->2 | repair dir stove_xiaolong@(4,5)->W | repair dir belt_normal@(4,4)->W | repair dir belt_normal@(4,3)->W | repair dir belt_normal@(4,2)->W | repair dir belt_normal@(4,1)->W | buy srv_runner#1@(3,0) | buy proc_flame#2@(2,4) | refresh-free | buy belt_turbo#3@(2,3) | refresh-paid | buy srv_runner#2@(4,0) | refresh-paid :: wok=1 rain=1 refresh=3
+  - W6 merge-buy proc_flame#3->2 | repair dir proc_cumin@(3,4)->N | repair dir stove_xiaolong@(3,5)->N | repair belt@(2,4)N | repair dir belt_normal@(4,1)->N | buy belt_turbo#2@(2,4) | buy stove_baozi#0@(1,5) | belt@(1,4)N | belt@(1,3)N | belt@(1,2)N | belt@(1,1)N | merge-buy stove_baozi#1->2 | repair belt@(3,3)N | refresh-free | merge-buy srv_runner#2->3 | repair dir stove_baozi@(3,1)->W | repair dir belt_normal@(4,1)->W | repair belt@(0,4)W | repair belt@(0,3)W | repair dir belt_normal@(1,1)->W :: wok=1 rain=1 refresh=1
+  - W7 repair belt@(0,2)N | repair dir belt_normal@(0,3)->N | repair dir belt_normal@(0,4)->N | merge-buy stove_xiaolong#1->2 | buy proc_flame#0@(3,3) | buy proc_ice#2@(2,2) | buy stove_bone#3@(4,5) | refresh-free | buy srv_frisbee#3@(3,0) | buy srv_runner#2@(4,0) | buy stove_baozi#0@(1,5) | buy stove_baozi#1@(5,5) | belt@(5,4)N | belt@(5,3)N | belt@(5,2)N | belt@(5,1)N | repair dir stove_baozi@(5,5)->W | repair dir belt_normal@(5,4)->W | repair dir belt_normal@(5,3)->W | repair dir belt_normal@(5,2)->W | repair dir belt_normal@(5,1)->W :: wok=1 rain=0 refresh=1
+  - W8 buy proc_flame#2@(2,1) | merge-buy proc_flame#3->2 | repair belt@(3,3)N | buy proc_ice#0@(3,3) | buy stove_bone#1@(0,5) | refresh-free | buy proc_flame#0@(4,4) | buy stove_xiaolong#1@(6,5) | belt@(6,4)N | belt@(6,3)N | belt@(6,2)N | belt@(6,1)N | repair dir stove_xiaolong@(6,5)->W | repair dir belt_normal@(6,4)->W | repair dir belt_normal@(6,3)->W | repair dir belt_normal@(6,2)->W | repair dir belt_normal@(6,1)->W | refresh-paid | merge-buy srv_frisbee#2->2 | repair dir proc_cumin@(2,5)->W | repair dir belt_turbo@(2,4)->W | repair dir belt_turbo@(2,3)->W | repair dir proc_ice@(2,2)->W | repair dir stove_baozi@(3,1)->S | repair dir proc_flame@(2,1)->W :: wok=1 rain=0 refresh=2
+  - W9 merge-buy belt_turbo#1->2 | buy srv_runner#0@(3,0) | buy proc_flame#2@(4,3) | refresh-free | merge-buy proc_cumin#2->2 | repair belt@(3,4)N | merge-buy proc_ice#1->2 | repair belt@(3,3)N | buy stove_xiaolong#0@(2,5) | buy proc_fryer#3@(3,4) | refresh-paid | merge-buy proc_flame#3->3 | repair belt@(4,4)N | repair belt@(4,3)N | merge-buy stove_xiaolong#0->2 :: wok=0 rain=0 refresh=2
+  - W10 merge-buy stove_baozi#3->2 | buy srv_frisbee#1@(2,0) | buy srv_frisbee#2@(5,0) | buy proc_spotlight#0@(2,1) | refresh-free | merge-buy srv_frisbee#0->2 | buy srv_frisbee#1@(5,0) | buy srv_frisbee#3@(6,0) | buy proc_cumin#2@(3,3) | refresh-paid | lock srv_runner#0 | lock srv_runner#1 | refresh-paid | lock srv_runner#2 :: wok=1 rain=0 refresh=3
+  - W11 merge-buy srv_runner#0->2 | merge-buy stove_bone#3->2 | buy srv_runner#1@(4,0) | refresh-free | buy proc_cumin#3@(4,4) | refresh-paid | refresh-paid | buy portal#3@(4,3) | repair dir belt_normal@(5,3)->N | repair dir belt_normal@(5,4)->N | refresh-paid | merge-buy proc_cumin#3->3 | repair belt@(3,3)N | repair belt@(2,4)N | repair belt@(4,4)N | refresh-paid | buy proc_ice#3@(3,3) | refresh-paid | lock portal#3 :: wok=1 rain=0 refresh=6
+  - W12 merge-buy portal#3->2 | repair belt@(4,3)N | buy proc_cumin#1@(2,4) | buy stove_baozi#0@(4,5) | refresh-free | buy belt_turbo#1@(4,4) | sell belt_normal@(4,2) | repair belt@(4,2)N | refresh-paid | buy splitter#0@(4,3) | buy belt_turbo#1@(4,2) | refresh-paid | refresh-paid | buy proc_mallet#1@(4,1) | refresh-paid | buy proc_cumin#0@(1,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W13 refresh-free | merge-buy srv_frisbee#1->3 | buy srv_runner#0@(2,0) | merge-buy srv_runner#2->2 | buy srv_sniper#3@(4,0) | refresh-paid | merge-buy proc_cumin#0->2 | repair belt@(2,4)N | buy proc_mallet#3@(2,4) | refresh-paid | buy proc_ice#0@(1,3) | refresh-paid | buy splitter#1@(1,2) | repair dir stove_baozi@(3,1)->N | repair dir proc_cumin@(3,2)->N | buy proc_fryer#0@(1,1) | refresh-paid | buy proc_cumin#1@(5,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W14 merge-buy proc_fryer#0->2 | repair belt@(3,4)N | merge-buy proc_mallet#2->2 | repair belt@(2,4)N | buy proc_cumin#1@(3,4) | buy srv_ramen#3@(5,0) | refresh-free | merge-buy splitter#2->2 | repair belt@(4,3)N | merge-buy proc_cumin#3->2 | repair belt@(5,4)N | merge-buy belt_turbo#1->2 | repair belt@(4,4)N :: wok=1 rain=0 refresh=1
+  - W15 buy belt_turbo#2@(2,4) | buy srv_sniper#0@(6,0) | buy portal#3@(4,4) | repair portal#138 role/dir | buy stove_bone#1@(6,5) | refresh-free | merge-buy srv_sniper#2->2 | buy srv_catapult#3@(6,0) | buy proc_stinky#1@(4,3) | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W16 buy proc_flame#1@(5,4) | buy belt_turbo#0@(5,3) | merge-buy belt_turbo#2->3 | repair belt@(2,4)N | repair belt@(2,3)N | repair dir proc_flame@(5,4)->S | repair dir belt_normal@(6,3)->N | buy proc_fryer#3@(5,2) | refresh-free | buy proc_cumin#0@(5,1) | buy proc_flame#3@(0,4) | refresh-paid | buy splitter#2@(0,3) | buy proc_fryer#1@(0,2) | refresh-paid | merge-buy proc_ice#2->2 | repair belt@(3,3)N | refresh-paid | merge-buy proc_flame#1->2 | repair belt@(0,4)N | repair dir belt_normal@(6,4)->N :: wok=1 rain=0 refresh=4
+  - W17 buy proc_flame#1@(3,3) | buy proc_spotlight#2@(5,4) | buy proc_ice#0@(0,4) | buy portal#3@(6,4) | refresh-free | merge-buy proc_spotlight#2->2 | repair belt@(5,4)N | buy splitter#1@(5,4) | refresh-paid | buy proc_stinky#0@(6,3) | refresh-paid | buy proc_flame#1@(6,2) | refresh-paid | lock proc_fryer#0 | refresh-paid | lock proc_fryer#3 | refresh-paid | lock proc_flame#1 :: wok=0 rain=0 refresh=6
+  - W18 merge-buy proc_flame#1->2 | repair belt@(3,3)N | merge-buy proc_fryer#0->2 | repair belt@(5,2)N | buy proc_fryer#3@(3,3) | refresh-free | buy proc_cat#2@(5,2) | refresh-paid | refresh-paid | refresh-paid | buy proc_cumin#2@(6,1) | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W19 merge-buy proc_stinky#1->2 | refresh-free | buy proc_spotlight#0@(6,3) | buy proc_fryer#3@(2,4) | refresh-paid | merge-buy portal#2->3 | repair belt@(4,4)N | repair belt@(6,4)N | buy stove_xiaolong#1@(5,5) | buy proc_ice#3@(4,4) | refresh-paid | merge-buy proc_cumin#1->3 | repair belt@(3,4)N | repair belt@(1,4)N | merge-buy proc_fryer#0->3 | repair belt@(3,3)N | repair belt@(2,4)N | buy proc_stinky#2@(3,4) | refresh-paid | buy proc_flame#0@(3,3) | buy proc_spotlight#2@(6,1) | lock proc_spotlight#3 | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=6
+  - W20 merge-buy proc_spotlight#3->2 | repair belt@(6,3)N | buy proc_fryer#2@(1,4) | buy proc_mallet#0@(6,4) | sell belt_normal@(2,3) | repair belt@(2,3)N | refresh-free | buy proc_cumin#0@(6,3) | buy proc_cat#1@(2,4) | refresh-paid | buy proc_cumin#1@(2,3) | buy proc_fryer#2@(0,2) | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#1->3 | repair belt@(2,2)N | repair belt@(4,4)N | repair belt@(0,4)N | buy proc_mallet#2@(4,4) | refresh-paid :: wok=1 rain=0 refresh=6
+  - W21 merge-buy proc_cat#2->2 | repair belt@(2,4)N | sell belt_normal@(2,2) | repair belt@(2,2)N | refresh-free | merge-buy splitter#1->2 | repair belt@(5,4)N | merge-buy proc_fryer#2->2 | repair belt@(1,4)N | merge-buy proc_mallet#0->2 | repair belt@(6,4)N | buy proc_cat#3@(1,4) | refresh-paid | buy splitter#1@(5,4) | buy portal#2@(0,4) | refresh-paid | buy belt_turbo#1@(6,4) | refresh-paid | merge-buy proc_cumin#1->2 | repair belt@(2,3)N | refresh-paid :: wok=1 rain=0 refresh=5
+  - W22 buy portal#0@(2,4) | repair portal#223 role/dir | buy proc_cat#1@(2,3) | sell belt_normal@(2,2) | buy proc_spotlight#2@(2,2) | refresh-free | refresh-paid | merge-buy proc_cat#0->2 | repair belt@(2,3)N | buy splitter#2@(2,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy splitter#1->3 | repair belt@(2,3)N | repair belt@(5,4)N | repair belt@(0,3)N | refresh-paid | buy proc_cumin#2@(5,4) | buy proc_flame#0@(0,3) | refresh-paid | lock portal#2 | refresh-paid :: wok=1 rain=0 refresh=9
+  - W23 buy proc_ice#0@(2,3) | refresh-free | sell proc_cumin@(5,4) | buy proc_fryer#0@(5,4) | refresh-paid | refresh-paid | merge-buy proc_flame#0->3 | repair belt@(3,3)N | repair belt@(5,3)N | repair belt@(0,3)N | buy proc_stinky#1@(3,3) | buy proc_cat#3@(5,3) | refresh-paid | buy proc_cat#1@(0,3) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_stinky#0->2 | repair belt@(3,4)N | buy proc_mallet#3@(3,4) | refresh-paid | lock portal#3 :: wok=1 rain=0 refresh=9
+  - W24 merge-buy proc_cat#0->3 | repair belt@(1,4)N | repair belt@(5,3)N | repair belt@(0,3)N | buy belt_turbo#1@(1,4) | refresh-free | sell belt_normal@(5,3) | repair belt@(5,3)N | refresh-paid | buy splitter#0@(5,3) | refresh-paid | buy proc_fryer#0@(0,3) | merge-buy proc_fryer#1->2 | repair belt@(5,4)N | refresh-paid | merge-buy belt_turbo#1->2 | repair belt@(6,4)N | refresh-paid | buy belt_turbo#1@(5,4) | buy belt_turbo#2@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W25 sell proc_ice@(2,3) | buy proc_spotlight#0@(2,3) | merge-buy proc_spotlight#2->3 | repair belt@(2,3)N | repair belt@(2,2)N | refresh-free | merge-buy portal#0->2 | repair belt@(2,4)N | repair portal#218 role/dir | buy proc_fryer#2@(2,4) | buy proc_cat#3@(2,3) | refresh-paid | buy proc_mallet#0@(2,2) | refresh-paid | refresh-paid | merge-buy belt_turbo#0->2 | repair belt@(6,4)N | refresh-paid | merge-buy proc_mallet#3->3 | repair belt@(3,4)N | repair belt@(2,2)N | repair belt@(4,4)N | buy belt_turbo#0@(3,4) | refresh-paid | buy proc_ice#1@(4,4) | buy proc_fryer#2@(6,4) | refresh-paid | buy proc_ice#0@(2,2) | refresh-paid | refresh-paid | lock proc_ice#1 :: wok=2 rain=0 refresh=9
+  - W26 merge-buy proc_ice#1->2 | repair belt@(2,2)N | buy proc_cumin#2@(2,2) | refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | sell proc_cumin@(2,2) | buy proc_flame#0@(2,2) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_fryer#3->3 | repair belt@(2,4)N | repair belt@(0,3)N | repair belt@(6,4)N | buy proc_mallet#0@(2,4) :: wok=1 rain=0 refresh=9
+  - W27 buy proc_ice#3@(0,3) | buy proc_cat#1@(6,4) | refresh-free | merge-buy proc_cat#0->2 | repair belt@(6,4)N | buy proc_ice#2@(6,4) | sell belt_turbo@(3,4) | repair belt@(3,4)N | refresh-paid | buy proc_fryer#0@(3,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | merge-buy proc_ice#3->2 | repair belt@(6,4)N | buy proc_fryer#0@(6,4) | merge-buy proc_fryer#2->2 | repair belt@(6,4)N | buy proc_mallet#1@(6,4) | refresh-paid :: wok=1 rain=0 refresh=9
+  - W28 sell proc_flame@(2,2) | buy proc_fryer#0@(2,2) | refresh-free | refresh-paid | refresh-paid | merge-buy proc_mallet#0->2 | repair belt@(6,4)N | buy proc_cat#3@(6,4) | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=0 refresh=9
+  - W29 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=1 rain=1 refresh=9
+  - W30 refresh-free | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid | refresh-paid :: wok=2 rain=1 refresh=9
+- S4 seed=99 outcome=defeat failWave=3 gold=10 hp=-3
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#1@(2,0) | merge-buy srv_runner#3->2 | repair belt@(2,3)W | repair belt@(2,2)W | repair belt@(2,1)W | repair belt@(1,3)W | repair belt@(1,2)W | repair belt@(1,1)W | repair belt@(0,3)W | repair belt@(0,2)W | repair belt@(0,1)W | repair dir belt_normal@(0,1)->N | repair dir proc_flame@(3,1)->W | repair dir belt_normal@(2,2)->N | repair dir belt_normal@(2,3)->N | repair dir belt_normal@(1,2)->N | repair dir belt_normal@(1,3)->N | repair dir belt_normal@(0,2)->N | repair dir belt_normal@(0,3)->N | refresh-free :: wok=0 rain=0 refresh=1
+  - W3 move stove stove_baozi (3,5)->(3,5) | belt@(3,4)N | belt@(3,3)N | buy srv_runner#0@(3,0) | buy srv_runner#3@(2,0) | buy proc_cumin#2@(3,4) | refresh-free | merge-buy srv_runner#0->2 | merge-buy proc_cumin#1->2 :: wok=1 rain=1 refresh=1
+- S4 seed=2026 outcome=defeat failWave=2 gold=7 hp=0
+  - W1 W1 buy proc_cumin@(3,2) | W1 buy proc_flame@(3,1) | refresh-free | refresh-paid | refresh-paid :: wok=0 rain=0 refresh=3
+  - W2 buy srv_runner#3@(2,0) | buy proc_cumin#2@(3,5) | repair belt@(3,4)N | buy belt_turbo#0@(3,4) | refresh-free | merge-buy srv_runner#0->2 :: wok=1 rain=1 refresh=1
+
+## 5. 啃咬归因与埋点缺口
+
+- 全实验 `unknownBiteDamage` 合计 0，截断帧合计 0。残差均显式入账，未静默丢弃。
+- 已知生产埋点缺口（C0 只观测不改）：
+  1. `counter_bite` 事件缺少 `zombieId` / `isBoss`，只能靠伤害二分与 `biteTimer` 兜底。
+  2. `EngineSnapshot` 未暴露 `tipWaveGold` / `spawnQueue`。
+  3. `tickZombies` 中同帧被 DOT 吃饱的贴台僵尸仍可能多咬一次，属既有行为。
+- 败波不读 `lastReceipt`，改从 `engine.facilities` 汇总无菜/无目标时间，并从存活 Boss 或 `spawnQueue` 读取剩余需求。
+
+## 6. R4 一致性复跑
+
+- repeatConsistencyOk: **true**
+- hash1: `33d75d49a8faf3e852806492142c17c2c3f1d0f2dfacd242321e75a75b649a8d`
+- hash2: `33d75d49a8faf3e852806492142c17c2c3f1d0f2dfacd242321e75a75b649a8d`
+- 对比时已排除运行耗时字段，其余序列化结果须 100% 一致。
+
+## 7. 三分支判定建议（只建议，不改数值）
+
+- 判定：**分支 A**
+- R4 在多个种子自然通关且优于 R0。建议优先推进 C1 本局料理册与升星/供餐/集火/深度布线的可读性引导，暂缓改数值。
+
+| 分支 | 观测信号 | 下一步优先动作建议 |
+| --- | --- | --- |
+| A | R4 多种子自然通关且优于 R0 | 优先 C1 本局料理册与 UI 可读性，暂缓动数值 |
+| B | R4 仍普遍折在相同波次 | 先拆 Boss/小怪啃咬、剩余需求、无菜时间，再提 1 个可回退单变量试验 |
+| C | R4 跨种子大幅分化 | 优先商店保底 / 锁卡提示 / 临时补线 |
+
+## 8. 不确定性声明
+
+每策略仅 5 个固定种子，样本量不足以作为统计显著的真人胜率。报告严禁将脚本通关率写成硬性 CI 测试门槛。R1/R2/R3 为单因素脚本策略，不能直接等同真人操作分布。
+
+实现口径备忘（规格未给出逐步伪代码处，按可复现确定性落地）：`refreshReserve` 取规格已给出的 `reserveGold = 6`；R2 修复优先把断线设施改朝向北并补北向传送带；摆盘灯放主产线旁空格并朝向产线。
