@@ -19,6 +19,7 @@ import {
   colCenterX,
   V23_FLAGS,
 } from './constants';
+import { ProjectileGrid } from './projectile-grid';
 import type { Prng } from './prng';
 import type {
   CombatVisualEvent,
@@ -543,14 +544,7 @@ function applyEvolutionHitBonus(world: CombatWorld, p: ProjectileState, hit: Zom
   }
 }
 
-function resolveProjectileHit(world: CombatWorld, p: ProjectileState): void {
-  const target = world.zombies.find((z) => z.id === p.targetZombieId && !z.satisfied);
-  const hit =
-    target ??
-    living(world)
-      .slice()
-      .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y))[0];
-  if (!hit) return;
+function resolveProjectileHit(world: CombatWorld, p: ProjectileState, hit: ZombieState): void {
   const starServer = world.facilities.find((f) => f.id === p.sourceServerId);
   const vipBonus =
     p.sourceServerType === 'srv_sniper' &&
@@ -624,20 +618,25 @@ function resolveProjectileHit(world: CombatWorld, p: ProjectileState): void {
   p.progress = 1;
 }
 
-export function tickProjectiles(world: CombatWorld): void {
+export function tickProjectiles(world: CombatWorld, grid = new ProjectileGrid()): void {
+  if (world.projectiles.length === 0) return;
+  const targets = grid.reset(world.zombies);
   for (const p of world.projectiles) {
-    const target = world.zombies.find((z) => z.id === p.targetZombieId);
-    if (target && !target.satisfied) {
+    const target = targets.get(p.targetZombieId);
+    if (target) {
       p.targetX = target.x;
       p.targetY = target.y;
     }
+    const fromX = p.x;
+    const fromY = p.y;
     const travel = Math.max(24, dist(p.startX, p.startY, p.targetX, p.targetY));
     p.progress += (p.speed * FIXED_DT) / travel;
     const t = Math.min(1, p.progress);
     p.x = p.startX + (p.targetX - p.startX) * t;
     p.y = p.startY + (p.targetY - p.startY) * t;
-    if (p.progress >= 1) resolveProjectileHit(world, p);
+    grid.addProjectile(p, fromX, fromY);
   }
+  grid.resolveHits((p, hit) => resolveProjectileHit(world, p, hit));
   world.projectiles = world.projectiles.filter((p) => p.progress < 1);
 }
 

@@ -41,6 +41,7 @@ import {
   type PipelineWorld,
 } from './pipeline';
 import { mulberry32, type Prng } from './prng';
+import { ProjectileGrid } from './projectile-grid';
 import {
   buyBelt,
   buyBeltAt,
@@ -133,6 +134,7 @@ export class Engine {
   facilities: FacilityInstance[] = [];
   zombies: ZombieState[] = [];
   projectiles: ProjectileState[] = [];
+  private readonly projectileGrid = new ProjectileGrid();
   spicyPools: SpicyPoolState[] = [];
   sampleRainDrops: SampleRainDropState[] = [];
   recipes: RecipeId[] = [];
@@ -989,7 +991,7 @@ export class Engine {
 
     const combat2 = this.combatWorld();
     tickServers(combat2);
-    tickProjectiles(combat2);
+    tickProjectiles(combat2, this.projectileGrid);
     tickZombies(combat2);
     if (!this.paused) tickComboTimer(combat2);
     this.flushComboTier();
