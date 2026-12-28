@@ -35,7 +35,8 @@ import { drawKitchenFloor, drawOccupiedInlays, drawServiceCounter } from './kitc
 import { drawConveyor, drawProcessor, trackPosition } from './conveyor';
 import { ASSET_MANIFEST } from './asset-manifest';
 import { Camera } from './camera';
-import { placeOnStreet, projectStreet, streetArc } from './street';
+import { GATE_Y, placeOnStreet, projectStreet, streetArc } from './street';
+import { createGateOpenings, gateBarAlpha } from './street-gate';
 import {
   drawAwning,
   drawDish,
@@ -47,6 +48,7 @@ import {
 } from './cartoon-sprites';
 import { CombatVfxDirector } from './vfx-director';
 import {
+  zombieBarLift,
   zombieBarY,
   zombieDisplayRatio,
   zombieLift,
@@ -360,6 +362,7 @@ export class Renderer {
   };
 
   readonly ghosts = new GhostPreview();
+  private gateOpenings?: Path2D;
   private lastDrawTime = 0;
   private visualTime = 0;
 
@@ -417,7 +420,11 @@ export class Renderer {
   }
 
   private drawL0(_snap: EngineSnapshot): void {
-    if (!this.blit('bg_street', 0, 0, 540, 740)) drawStreetFallback(this.ctx);
+    if (this.blit('bg_street', 0, 0, 540, 740)) {
+      this.gateOpenings ??= createGateOpenings();
+    } else {
+      drawStreetFallback(this.ctx);
+    }
     if (!this.blit('bg_kitchen', 0, 740, 540, 920)) drawKitchenFallback(this.ctx);
   }
 
@@ -425,7 +432,7 @@ export class Renderer {
     const ctx = this.ctx;
     for (const pool of snap.spicyPools) {
       ctx.save();
-      placeOnStreet(ctx, pool.x, pool.y);
+      placeOnStreet(ctx, pool.x, pool.y, this.gateOpenings);
       const pulse = 1 + Math.sin(time * 5 + pool.id) * 0.05;
       const sz = pool.radius * 2 * pulse;
       if (!this.blit('fx_spicy_pool', pool.x - sz / 2, pool.y - sz / 2, sz, sz)) {
@@ -438,7 +445,7 @@ export class Renderer {
     }
     for (const z of snap.zombies) {
       ctx.save();
-      placeOnStreet(ctx, z.x, z.y);
+      placeOnStreet(ctx, z.x, z.y, this.gateOpenings);
       const r = z.isBoss ? 28 : 16;
       ctx.fillStyle = 'rgba(38,22,12,0.28)';
       ctx.beginPath();
@@ -461,7 +468,7 @@ export class Renderer {
     }
     for (const drop of snap.sampleRainDrops) {
       ctx.save();
-      placeOnStreet(ctx, drop.x, drop.y);
+      placeOnStreet(ctx, drop.x, drop.y, this.gateOpenings);
       const shadow = 46 - drop.fallProgress * 30;
       ctx.fillStyle = 'rgba(40,22,10,0.18)';
       ctx.beginPath();
@@ -488,7 +495,7 @@ export class Renderer {
     const vip = snap.zombies.find((z) => z.id === snap.vipZombieId);
     if (vip) {
       ctx.save();
-      placeOnStreet(ctx, vip.x, vip.y);
+      placeOnStreet(ctx, vip.x, vip.y, this.gateOpenings);
       ctx.save();
       ctx.translate(vip.x, vip.y + 4);
       ctx.rotate(time * 2.2);
@@ -533,7 +540,7 @@ export class Renderer {
     const sorted = snap.zombies.slice().sort((a, b) => a.y - b.y);
     for (const z of sorted) {
       ctx.save();
-      placeOnStreet(ctx, z.x, z.y);
+      const ground = placeOnStreet(ctx, z.x, z.y, this.gateOpenings);
       const lift = zombieLift(z.y);
       const key =
         z.type === 'boss_woktank' && z.armor <= z.maxArmor * 0.5
@@ -633,6 +640,7 @@ export class Renderer {
           ctx.restore();
           continue;
         }
+        if (this.gateOpenings) ctx.globalAlpha *= gateBarAlpha(ground, zombieBarLift(z.isBoss));
         // Crisp rounded satiety bar
         const ratio = zombieDisplayRatio(z.satiety, z.maxSatiety);
         ctx.fillStyle = '#3a2012';
@@ -1201,6 +1209,11 @@ export class Renderer {
     const ctx = this.ctx;
     for (const p of snap.projectiles) {
       const ground = projectStreet(p.x, p.y);
+      const gate = ground.y < GATE_Y && this.gateOpenings;
+      if (gate) {
+        ctx.save();
+        ctx.clip(gate, 'evenodd');
+      }
       const { x, scale } = ground;
       let y = ground.y;
       let shadowAlpha = 0;
@@ -1244,10 +1257,11 @@ export class Renderer {
       } else {
         this.drawDishEnhanced(p.dish, x, y, time, scale * (p.sourceServerType === 'srv_catapult' ? 1.15 : 1));
       }
+      if (gate) ctx.restore();
     }
     for (const drop of snap.sampleRainDrops) {
       ctx.save();
-      placeOnStreet(ctx, drop.x, drop.y);
+      placeOnStreet(ctx, drop.x, drop.y, this.gateOpenings);
       const y = drop.y - (1 - drop.fallProgress) * 120;
       if (!this.blit('dish_sample_box', drop.x - 24, y - 24, 48, 48)) {
         drawRounded(ctx, drop.x - 16, y - 12, 32, 24, 4, '#f0c14a');
@@ -1460,17 +1474,18 @@ export class Renderer {
       ctx.fillText(mvpText, 270, 462);
     }
     if (snap.phase === 'combat' && snap.comboCount >= 3) {
-      ctx.fillStyle = '#ffe08a';
+      // Keep the stamp with the counter, clear of the three doorways.
+      const stamp = this.uiState.comboStamp;
+      const y = this.uiState.showDebug ? 148 : 102;
+      drawRounded(ctx, 10, y, stamp ? 106 : 62, 28, 8, stamp ? '#a8201c' : '#492815');
       ctx.font = 'bold 13px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`连击 ${snap.comboCount}`, 128, 122);
-    }
-    if (this.uiState.comboStamp && this.uiState.comboStamp.life > 0) {
-      drawRounded(ctx, 214, 168, 112, 36, 8, 'rgba(168,32,28,0.92)');
-      ctx.fillStyle = '#ffe6b0';
-      ctx.font = 'bold 16px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('爆单!', 270, 192);
+      ctx.fillStyle = '#ffe08a';
+      ctx.fillText(`连击 ${snap.comboCount}`, 41, y + 19);
+      if (stamp) {
+        ctx.fillStyle = '#fff4d0';
+        ctx.fillText(stamp.tier >= 10 ? '爆单!!' : '爆单!', 91, y + 19);
+      }
     }
     if (snap.phase === 'build' && snap.lastReceipt) {
       const receipt = getUiLayout().receiptBtn;

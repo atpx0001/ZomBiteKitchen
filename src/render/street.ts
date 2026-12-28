@@ -4,7 +4,7 @@ import { COUNTER_DEFENSE_Y, SPAWN_Y, TILE, VIEW_W } from '../core/constants';
 // units and pin the near end of the projection to the service counter.
 const CENTER = VIEW_W / 2;
 const ENTRY_Y = 176;
-const GATE_Y = 260;
+export const GATE_Y = 260;
 const FAR_SCALE = 2 / 3;
 const WORLD_DEPTH = COUNTER_DEFENSE_Y - SPAWN_Y;
 const STREET_DEPTH = COUNTER_DEFENSE_Y - ENTRY_Y;
@@ -44,11 +44,14 @@ export function unprojectStreet(x: number, y: number) {
 }
 
 // Apply the same local transform to the sprite, shadow, and overhead UI.
-export function placeOnStreet(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+export function placeOnStreet(ctx: CanvasRenderingContext2D, x: number, y: number, gate?: Path2D) {
   const p = projectStreet(x, y);
+  // The gate is fixed in the painting. Clip before applying the sprite transform.
+  if (gate && p.y < GATE_Y) ctx.clip(gate, 'evenodd');
   ctx.translate(p.x, p.y);
   ctx.scale(p.scale, p.scale);
   ctx.translate(-x, -y);
+  return p;
 }
 
 // Ground ranges cross multiple depths, so project the perimeter, not just the center.

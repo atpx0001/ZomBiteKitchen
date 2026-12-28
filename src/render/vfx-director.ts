@@ -252,17 +252,6 @@ export class CombatVfxDirector {
         });
       } else if (ev.kind === 'combo_tier') {
         this.comboStamp = { tier: ev.tier, life: 1.1 };
-        this.floats.push({
-          x: 270,
-          y: 188,
-          text: ev.tier >= 10 ? '爆单!!' : '爆单!',
-          life: 1.0,
-          maxLife: 1.0,
-          color: '#ff6b5a',
-          crit: true,
-          small: false,
-          zombieId: 0,
-        });
         if (!this.reducedMotion) this.trauma = Math.min(1, this.trauma + 0.12);
       } else if (ev.kind === 'dish_evolved') {
         const c = cellCenter(ev.col, ev.row);
